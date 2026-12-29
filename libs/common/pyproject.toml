@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-common"
+version = "0.1.0"
+description = "Shared contracts (events, ports) and local-mode adapters for TripPilot services"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_common"]

@@ -1,0 +1,90 @@
+# Guide 00: Set up a fresh machine
+
+Use this on any machine that can run Docker (e.g. a personal laptop). Later guides assume these steps are done.
+
+## 1. Install the tools
+
+| Tool | Version | Check with | Needed for |
+|---|---|---|---|
+| Git | any recent | `git --version` | everything |
+| Python | 3.12 | `python --version` | everything |
+| Docker Desktop (or Docker Engine) | any recent | `docker run hello-world` | full mode (guides 01, 02, 04) |
+| Node.js | 20 LTS | `node --version` | React UI (guide 01) |
+| Ollama | any recent | `ollama --version` | local LLM (guide 03) |
+
+On Windows, install Docker Desktop with the **WSL 2** backend. Start Docker Desktop once before running `docker run hello-world`.
+
+## 2. Get the code
+
+```bash
+git clone https://github.com/Anshuman2101/trippilot.git
+cd trippilot
+```
+
+## 3. Create the Python environment
+
+```bash
+python -m venv .venv
+```
+
+Activate it:
+
+- Windows (PowerShell): `.venv\Scripts\Activate.ps1`
+- macOS/Linux: `source .venv/bin/activate`
+
+Install all packages (editable, so code changes apply immediately):
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+## 4. Create your `.env`
+
+```bash
+cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
+```
+
+Leave `APP_MODE=local` for now. `.env` is git-ignored: put secrets (API keys, tokens) only here.
+
+## 5. Verify
+
+```bash
+ruff check .
+pytest
+```
+
+**Expected:** `All checks passed!` and every test passing (e.g. `12 passed`).
+
+Start local mode:
+
+```bash
+uvicorn trippilot_monolith.main:create_app --factory --reload
+```
+
+Open http://127.0.0.1:8000/health. **Expected:**
+
+```json
+{"status": "ok", "mode": "local", "services": []}
+```
+
+`services` fills up as booking, payment, ticketing and the agent are added.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `python` opens the Microsoft Store (Windows) | Install Python from python.org and tick "Add python.exe to PATH", or use `py -3.12` instead of `python`. |
+| `Activate.ps1 cannot be loaded because running scripts is disabled` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once. |
+| `ModuleNotFoundError: trippilot_common` | The venv isn't active, or `pip install -r requirements-dev.txt` wasn't run from the repo root. |
+| `docker: command not found` / cannot connect to the Docker daemon | Start Docker Desktop and wait until it says "running". |
+| SSL certificate errors during `pip install` behind a corporate proxy | Set `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` in `.env` to your proxy's root certificate (`.pem`). |
+
+## Next guides
+
+| Guide | Available after |
+|---|---|
+| 01: Run the full stack with Docker Compose | Step 4 |
+| 02: Run integration tests against real Kafka/Redis/Postgres | Step 2 |
+| 03: Use a local LLM with Ollama and run the agent evals | Step 3 |
+| 04: Load test with k6 and record the numbers | Step 4 |
+| 05: Record the demo | Step 4 |

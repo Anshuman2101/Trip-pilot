@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-monolith"
+version = "0.1.0"
+description = "Local mode: runs every TripPilot service in one process on an in-memory event bus"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-common",
+    "uvicorn>=0.32",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_monolith"]

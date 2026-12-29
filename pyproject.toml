@@ -1,0 +1,17 @@
+# Tooling config for the whole monorepo. Each package has its own pyproject.toml.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["trippilot_*"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["libs", "apps"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

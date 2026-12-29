@@ -1,0 +1,8 @@
+# Everything needed for local development and CI. Run from the repo root:
+#   pip install -r requirements-dev.txt
+-e libs/common
+-e apps/monolith
+pytest>=8.3
+pytest-asyncio>=0.24
+httpx2>=2.18
+ruff>=0.8
