@@ -17,8 +17,8 @@ On Windows, install Docker Desktop with the **WSL 2** backend. Start Docker Desk
 ## 2. Get the code
 
 ```bash
-git clone https://github.com/Anshuman2101/trippilot.git
-cd trippilot
+git clone https://github.com/Anshuman2101/Trip-pilot.git
+cd Trip-pilot
 ```
 
 ## 3. Create the Python environment
