@@ -9,7 +9,10 @@ description = "Local mode: runs every TripPilot service in one process on an in-
 requires-python = ">=3.12"
 dependencies = [
     "trippilot-common",
+    "trippilot-booking",
     "uvicorn>=0.32",
+    "aiosqlite>=0.20",
+    "fakeredis[lua]>=2.26",
 ]
 
 [tool.hatch.build.targets.wheel]

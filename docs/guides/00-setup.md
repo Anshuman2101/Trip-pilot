@@ -53,7 +53,7 @@ ruff check .
 pytest
 ```
 
-**Expected:** `All checks passed!` and every test passing (e.g. `12 passed`).
+**Expected:** `All checks passed!` and every test passing (e.g. `41 passed, 21 skipped`). The skipped ones are the same tests on real PostgreSQL and Redis, which run in CI.
 
 Start local mode:
 
@@ -64,10 +64,10 @@ uvicorn trippilot_monolith.main:create_app --factory --reload
 Open http://127.0.0.1:8000/health. **Expected:**
 
 ```json
-{"status": "ok", "mode": "local", "services": []}
+{"status": "ok", "mode": "local", "services": ["booking"]}
 ```
 
-`services` fills up as booking, payment, ticketing and the agent are added.
+`services` fills up as payment, ticketing and the agent are added.
 
 ## Troubleshooting
 

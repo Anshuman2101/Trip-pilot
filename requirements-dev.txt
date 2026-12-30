@@ -1,6 +1,7 @@
 # Everything needed for local development and CI. Run from the repo root:
 #   pip install -r requirements-dev.txt
 -e libs/common
+-e services/booking
 -e apps/monolith
 pytest>=8.3
 pytest-asyncio>=0.24

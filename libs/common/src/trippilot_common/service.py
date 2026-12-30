@@ -13,3 +13,7 @@ class ServiceModule(Protocol):
     def register(self, app: FastAPI, bus: EventBus) -> None:
         """Add this service's HTTP routes to ``app`` and its event handlers to ``bus``."""
         ...
+
+    async def start(self) -> None:
+        """Prepare storage (tables, seed data) before the first request."""
+        ...

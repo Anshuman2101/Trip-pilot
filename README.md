@@ -6,7 +6,7 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 0 of 4. Monorepo skeleton, event bus and CI are in place; booking, payments and the agent are being built next.
+> **Status:** Step 1 of 4. Flight search, atomic seat holds and idempotent bookings work, tested on SQLite + fakeredis locally and on real PostgreSQL + Redis in CI. Payments, the Kafka saga and the agent come next.
 
 ## Highlights (planned)
 
@@ -36,12 +36,31 @@ uvicorn trippilot_monolith.main:create_app --factory --reload
 
 Full setup on a fresh machine, including Docker: [docs/guides/00-setup.md](docs/guides/00-setup.md).
 
+### Try it
+
+Open http://127.0.0.1:8000/docs, or use curl (replace the date with one in the next 14 days):
+
+```bash
+# 1. Search flights
+curl "http://127.0.0.1:8000/flights?origin=BLR&destination=GOI&date=2027-01-08"
+
+# 2. Hold two seats for 10 minutes (use a flight_id from step 1)
+curl -X POST http://127.0.0.1:8000/holds -H "Content-Type: application/json" \
+  -H "Idempotency-Key: hold-$(date +%s)" -d '{"flight_id": "TP105-20270108", "seats": ["14A", "14B"]}'
+
+# 3. Book them (use the hold_id from step 2)
+curl -X POST http://127.0.0.1:8000/bookings -H "Content-Type: application/json" \
+  -H "Idempotency-Key: book-$(date +%s)" -d '{"hold_id": "<hold_id>", "passenger_name": "Asha Rao"}'
+```
+
+Send the same request twice with the same `Idempotency-Key`: you get the same booking back with `Idempotent-Replayed: true`, not a second booking.
+
 ## Repository layout
 
 ```
 libs/common/     shared contracts: events, ports (interfaces), local-mode adapters
 apps/monolith/   local mode: every service in one process on an in-memory event bus
-services/        booking, payment, ticketing, agent (one package each, added step by step)
+services/        one package per service: booking (done); payment, ticketing, agent next
 docs/            architecture, decisions (ADRs), setup guides
 ```
 

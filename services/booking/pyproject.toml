@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-booking"
+version = "0.1.0"
+description = "Flight inventory, Redis seat holds and idempotent bookings for TripPilot"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-common",
+    "redis>=5.2",
+    "asyncpg>=0.30",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_booking"]

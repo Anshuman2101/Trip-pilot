@@ -214,13 +214,12 @@ sequenceDiagram
   U->>W: clicks Confirm
   W->>B: POST /bookings/confirm + approval token
   B->>B: verify token is bound to this booking + amount
-  B->>P: save booking + outbox row in one transaction
+  B->>P: save booking + seat rows (UNIQUE flight + seat) + outbox row in one transaction
   B-->>K: BookingCreated via outbox relay
   K->>Y: authorize payment, key = booking_id
   alt payment authorized
     Y-->>K: PaymentAuthorized
     K->>B: payment authorized
-    B->>P: confirm seat - UNIQUE flight + seat
     B-->>K: TicketRequested
     K->>T: issue ticket
     T-->>K: TicketIssued
@@ -241,7 +240,7 @@ sequenceDiagram
 
 Key rules this flow guarantees:
 
-- **No double-booking:** the seat hold is atomic in Redis, and the final confirmation is guarded by a unique constraint in PostgreSQL.
+- **No double-booking:** the seat hold is atomic in Redis, and every sold seat is a PostgreSQL row whose primary key is (flight, seat), written before any payment is attempted ([ADR-0003](decisions/0003-seat-holds-in-redis-with-postgres-as-final-guard.md)).
 - **No lost events:** the booking and its event are written in one database transaction (transactional outbox).
 - **No charge without a ticket:** payment is authorized first and captured only after the ticket is issued.
 - **No booking without consent:** the agent can only hold seats. Booking needs a one-time approval token created by the user's click.
@@ -274,8 +273,9 @@ Local mode hides network problems (redelivery, latency, partitions), so the full
 |---|---|
 | Event model + EventBus port, in-memory adapter | Done |
 | Local-mode app (`apps/monolith`) | Done |
-| CI (lint + tests) | Done |
-| Booking + seat holds + idempotency | Next |
-| Saga, outbox, Kafka adapter | Planned |
+| CI (lint + tests, integration tests on real PostgreSQL + Redis) | Done |
+| Simulated airline schedule (8 airports, 2 airlines, A320 seat maps) | Done |
+| Booking + seat holds + idempotency | Done |
+| Saga, outbox, Kafka adapter | Next |
 | AI agent, MCP tools, fare-rule search, evals | Planned |
 | React UI, Docker Compose | Planned |
