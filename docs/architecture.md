@@ -214,26 +214,34 @@ sequenceDiagram
   U->>W: clicks Confirm
   W->>B: POST /bookings/confirm + approval token
   B->>B: verify token is bound to this booking + amount
-  B->>P: save booking + seat rows (UNIQUE flight + seat) + outbox row in one transaction
-  B-->>K: BookingCreated via outbox relay
-  K->>Y: authorize payment, key = booking_id
+  B->>P: save booking (PENDING) + seat rows (UNIQUE flight + seat) + AuthorizePayment in the outbox, one transaction
+  B-->>K: outbox relay publishes AuthorizePayment, key = booking_id
+  K->>Y: authorize payment (block the money)
   alt payment authorized
     Y-->>K: PaymentAuthorized
-    K->>B: payment authorized
-    B-->>K: TicketRequested
+    K->>B: PAYMENT_AUTHORIZED
+    B-->>K: IssueTicket
     K->>T: issue ticket
     T-->>K: TicketIssued
-    K->>B: ticket issued
+    K->>B: TICKETED
     B-->>K: CapturePayment
-    K->>Y: capture money
-    B->>P: status CONFIRMED
+    K->>Y: capture (take the money)
+    Y-->>K: PaymentCaptured
+    K->>B: CONFIRMED
+    B-->>K: BookingConfirmed
     K-->>E: booking.confirmed + inventory.changed
     E-->>W: Booked! Seat 14A
-  else payment declined or a later step fails
-    K->>B: failure event
-    B-->>K: compensations - void or refund, release seat
-    B->>P: status CANCELLED
+  else payment declined
+    Y-->>K: PaymentDeclined
+    K->>B: CANCELLED, seat rows deleted
+    B-->>K: BookingCancelled
     K-->>E: booking.cancelled
+    E-->>W: Card declined, seat released
+  else ticketing fails
+    T-->>K: TicketFailed
+    K->>B: CANCELLED, seat rows deleted
+    B-->>K: VoidPayment + BookingCancelled
+    K->>Y: void (release the blocked money)
     E-->>W: Booking failed, seat released, no charge
   end
 ```
@@ -241,8 +249,9 @@ sequenceDiagram
 Key rules this flow guarantees:
 
 - **No double-booking:** the seat hold is atomic in Redis, and every sold seat is a PostgreSQL row whose primary key is (flight, seat), written before any payment is attempted ([ADR-0003](decisions/0003-seat-holds-in-redis-with-postgres-as-final-guard.md)).
-- **No lost events:** the booking and its event are written in one database transaction (transactional outbox).
-- **No charge without a ticket:** payment is authorized first and captured only after the ticket is issued.
+- **No lost events:** a state change and the command it causes are written in one database transaction (transactional outbox, [ADR-0005](decisions/0005-orchestrated-saga-with-transactional-outbox.md)).
+- **No harm from duplicates:** Kafka delivers at least once, so every step is idempotent: the saga moves a booking only from the expected status, and payment and ticketing answer a repeated command with the outcome they saved ([ADR-0006](decisions/0006-kafka-delivery-at-least-once-with-dead-letters.md)).
+- **No charge without a ticket:** payment is authorized first and captured only after the ticket is issued; if ticketing fails, the authorization is voided.
 - **No booking without consent:** the agent can only hold seats. Booking needs a one-time approval token created by the user's click.
 
 ## Deployment and observability
@@ -267,15 +276,34 @@ Services never talk to infrastructure directly. They depend on **ports** (interf
 
 Local mode hides network problems (redelivery, latency, partitions), so the full-mode adapters are tested against real Kafka, Redis and PostgreSQL in CI.
 
+Each mode has a small launcher that picks the adapters and starts the services:
+
+| Launcher | Runs | Adapters |
+|---|---|---|
+| `apps/monolith` (`trippilot_monolith.main`) | booking, payment and ticketing in one process | in-memory bus, one SQLite file per service, fakeredis |
+| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking) |
+
+Kafka topics, keyed by `booking_id`:
+
+| Topic | Messages | Written by | Read by |
+|---|---|---|---|
+| `payment.commands` | AuthorizePayment, CapturePayment, VoidPayment | booking (outbox) | payment |
+| `payment.events` | PaymentAuthorized, PaymentDeclined, PaymentCaptured, PaymentVoided | payment | booking |
+| `ticketing.commands` | IssueTicket | booking (outbox) | ticketing |
+| `ticketing.events` | TicketIssued, TicketFailed | ticketing | booking |
+| `booking.events` | BookingConfirmed, BookingCancelled | booking (outbox) | notifications, live updates (later) |
+| `<topic>.dead-letter` | messages that failed 3 times | any consumer | operators |
+
 ## Status
 
 | Component | Status |
 |---|---|
 | Event model + EventBus port, in-memory adapter | Done |
 | Local-mode app (`apps/monolith`) | Done |
-| CI (lint + tests, integration tests on real PostgreSQL + Redis) | Done |
+| CI (lint + tests, integration tests on real PostgreSQL + Redis + Kafka) | Done |
 | Simulated airline schedule (8 airports, 2 airlines, A320 seat maps) | Done |
 | Booking + seat holds + idempotency | Done |
-| Saga, outbox, Kafka adapter | Next |
+| Saga (payment + ticketing services), outbox, Kafka adapter, full-mode launchers | Done |
+| Traffic simulator, k6 flash-sale script | Next |
 | AI agent, MCP tools, fare-rule search, evals | Planned |
 | React UI, Docker Compose | Planned |

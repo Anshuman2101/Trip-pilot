@@ -6,15 +6,15 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 1 of 4. Flight search, atomic seat holds and idempotent bookings work, tested on SQLite + fakeredis locally and on real PostgreSQL + Redis in CI. Payments, the Kafka saga and the agent come next.
+> **Status:** Step 2 of 4. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL + Redis + Kafka in CI. Load test and the AI agent come next.
 
-## Highlights (planned)
+## Highlights
 
-- **No double-booking under load**: atomic Redis seat holds + database constraints, proved with a k6 flash-sale test.
-- **Saga + outbox over Kafka**: booking → payment → ticketing, with automatic compensation when a step fails.
-- **AI agent with MCP tools**: searches and books flights, requires human approval before payment, measured by an evaluation suite.
-- **Hybrid search over fare rules**: pgvector (meaning) + Postgres full-text search (keywords), with cited answers.
-- **Runs with or without Docker**: the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
+- **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
+- **No double-booking under load** (built; k6 numbers next): atomic Redis seat holds + database constraints.
+- **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
+- **AI agent with MCP tools** (planned): searches and books flights, requires human approval before payment, measured by an evaluation suite.
+- **Hybrid search over fare rules** (planned): pgvector (meaning) + Postgres full-text search (keywords), with cited answers.
 
 ## Architecture
 
@@ -51,16 +51,23 @@ curl -X POST http://127.0.0.1:8000/holds -H "Content-Type: application/json" \
 # 3. Book them (use the hold_id from step 2)
 curl -X POST http://127.0.0.1:8000/bookings -H "Content-Type: application/json" \
   -H "Idempotency-Key: book-$(date +%s)" -d '{"hold_id": "<hold_id>", "passenger_name": "Asha Rao"}'
+
+# 4. Watch the saga finish: PENDING -> CONFIRMED, with a ticket number
+curl http://127.0.0.1:8000/bookings/<booking_id>
+curl http://127.0.0.1:8000/payments/<booking_id>     # CAPTURED
 ```
 
-Send the same request twice with the same `Idempotency-Key`: you get the same booking back with `Idempotent-Replayed: true`, not a second booking.
+- Send the same request twice with the same `Idempotency-Key`: you get the same booking back with `Idempotent-Replayed: true`, not a second booking.
+- Book with `"payment_token": "tok_chargeDeclined"`: the booking ends `CANCELLED` and the seats are free again.
+- Start with `TICKETING_FAILURE_RATE=1` to watch a ticketing failure void the payment: nobody is charged.
 
 ## Repository layout
 
 ```
-libs/common/     shared contracts: events, ports (interfaces), local-mode adapters
-apps/monolith/   local mode: every service in one process on an in-memory event bus
-services/        one package per service: booking (done); payment, ticketing, agent next
+libs/common/     shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
+services/        one package per service: booking, payment, ticketing (agent next)
+apps/monolith/   local mode: every service in one process on the in-memory bus
+tests/e2e/       the whole booking saga through HTTP, in both modes
 docs/            architecture, decisions (ADRs), setup guides
 ```
 

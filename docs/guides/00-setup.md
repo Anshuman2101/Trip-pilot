@@ -53,7 +53,7 @@ ruff check .
 pytest
 ```
 
-**Expected:** `All checks passed!` and every test passing (e.g. `41 passed, 21 skipped`). The skipped ones are the same tests on real PostgreSQL and Redis, which run in CI.
+**Expected:** `All checks passed!` and every test passing (e.g. `64 passed, 46 skipped`). The skipped ones are the same tests on real PostgreSQL, Redis and Kafka; CI runs them, and [guide 02](02-integration-tests.md) shows how to run them yourself.
 
 Start local mode:
 
@@ -64,10 +64,10 @@ uvicorn trippilot_monolith.main:create_app --factory --reload
 Open http://127.0.0.1:8000/health. **Expected:**
 
 ```json
-{"status": "ok", "mode": "local", "services": ["booking"]}
+{"status": "ok", "mode": "local", "services": ["booking", "payment", "ticketing"]}
 ```
 
-`services` fills up as payment, ticketing and the agent are added.
+The agent joins `services` in Step 3.
 
 ## Troubleshooting
 
@@ -84,7 +84,7 @@ Open http://127.0.0.1:8000/health. **Expected:**
 | Guide | Available after |
 |---|---|
 | 01: Run the full stack with Docker Compose | Step 4 |
-| 02: Run integration tests against real Kafka/Redis/Postgres | Step 2 |
+| 02: [Run integration tests against real Kafka/Redis/Postgres](02-integration-tests.md) | Step 2 (ready) |
 | 03: Use a local LLM with Ollama and run the agent evals | Step 3 |
 | 04: Load test with k6 and record the numbers | Step 4 |
 | 05: Record the demo | Step 4 |
