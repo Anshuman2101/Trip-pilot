@@ -1,8 +1,103 @@
 # Architecture
 
-## System overview
+## Big picture: the whole system
 
-Two views of the same system. Parts marked *Phase 2* are planned.
+Solid arrows are synchronous calls (HTTP, gRPC, MCP). Dotted arrows are asynchronous events through Kafka. Parts marked *Phase 2* or *Phase 3* are planned.
+
+```mermaid
+flowchart TB
+  subgraph CL["Clients"]
+    WEB["React web app<br/>search · seat map · AI chat"]
+    MCPC["External MCP clients<br/>optional · read-only tools"]
+    BOTS["Simulated passengers<br/>traffic bots"]
+  end
+
+  subgraph EDGE["Edge"]
+    GW["API Gateway<br/>TLS · JWT auth · rate limits"]
+    SSE["SSE gateway<br/>live steps · seats · prices"]
+  end
+
+  subgraph CORE["Request services"]
+    AG["AI Agent<br/>guardrails · approval tokens"]
+    MCP["MCP tool server<br/>search · fare rules · hold · book"]
+    SR["Search & Pricing<br/>C++ gRPC in Phase 2"]
+    BK["Booking service<br/>holds · idempotency · saga orchestrator · outbox"]
+  end
+
+  subgraph AI["AI"]
+    LLM["LLM<br/>hosted model / Ollama"]
+    EMB["Embedding model<br/>all-MiniLM-L6-v2"]
+  end
+
+  subgraph DATA["Data"]
+    RD[("Redis<br/>seat holds · offers · rate limits · cache")]
+    PG[("PostgreSQL<br/>bookings · outbox · idempotency keys<br/>fare rules + pgvector + full-text")]
+  end
+
+  K{{"Kafka<br/>booking · payment · ticket · inventory · flight.status · dead-letter"}}
+
+  subgraph ASYNC["Event-driven services"]
+    PAY["Payment - mock<br/>authorize · capture · refund"]
+    TKT["Ticketing"]
+    NOT["Notifications"]
+    DIS["Disruption & rebooking<br/>Phase 2"]
+    PRV["GDPR erasure<br/>Phase 2"]
+  end
+
+  subgraph SIMW["Simulated airline world"]
+    SEED["Seed data<br/>airports · routes · schedules · seat maps"]
+    INJ["Disruption & chaos injector"]
+  end
+
+  subgraph OPS["Platform"]
+    CI["GitHub Actions CI<br/>lint · tests · real-infra tests"]
+    OBS["OpenTelemetry · Prometheus · Grafana<br/>Phase 2"]
+    K8S["Kubernetes · Helm · ArgoCD<br/>Azure via Terraform · Phase 3"]
+  end
+
+  WEB -->|REST| GW
+  MCPC -->|MCP over OAuth| GW
+  BOTS -->|REST| GW
+  SSE -.->|live updates| WEB
+
+  GW --> AG
+  GW -->|external MCP| MCP
+  GW --> SR
+  GW --> BK
+  GW -->|rate limits| RD
+
+  AG -->|prompt + tools| LLM
+  AG -->|tool calls| MCP
+  AG -.->|agent steps| SSE
+  MCP --> SR
+  MCP --> BK
+  MCP -->|fare-rule search| PG
+  MCP -->|embed query| EMB
+
+  SR --> RD
+  SR --> PG
+  BK -->|atomic seat hold| RD
+  BK -->|booking + outbox| PG
+  BK -.->|outbox relay| K
+
+  K -.-> PAY
+  K -.-> TKT
+  K -.-> NOT
+  K -.-> DIS
+  K -.-> PRV
+  K -.->|results| BK
+  K -.->|inventory.changed| SSE
+  PAY -.-> K
+  TKT -.-> K
+
+  SEED --> PG
+  INJ -.->|flight.status| K
+  CI -->|deploys| K8S
+```
+
+## Zoomed-in views
+
+Two closer views of the same system.
 
 ### 1. Request path (synchronous)
 
