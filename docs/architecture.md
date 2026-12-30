@@ -2,98 +2,64 @@
 
 ## System overview
 
-Solid arrows are synchronous calls (HTTP, gRPC, MCP). Dotted arrows are asynchronous events through Kafka. Parts marked *Phase 2* or *Phase 3* are planned.
+Two views of the same system. Parts marked *Phase 2* are planned.
+
+### 1. Request path (synchronous)
 
 ```mermaid
-flowchart TB
-  subgraph CL["1 · Clients"]
-    WEB["React web app<br/>search · seat map · AI chat"]
-    MCPC["External MCP clients<br/>Claude Desktop · VS Code"]
-  end
+flowchart LR
+  WEB["React web app<br/>search · seat map · AI chat"]
+  GW["API Gateway<br/>TLS · JWT · rate limits"]
+  AG["AI Agent<br/>guardrails · approval tokens"]
+  LLM["LLM<br/>hosted model / Ollama"]
+  MCP["MCP tool server<br/>search · fare rules · hold · book"]
+  SR["Search & Pricing<br/>C++ gRPC in Phase 2"]
+  BK["Booking service<br/>holds · idempotency · saga"]
+  RD[("Redis<br/>seat holds · offers<br/>rate limits · cache")]
+  PG[("PostgreSQL<br/>bookings · outbox<br/>fare rules + pgvector")]
+  SSE["SSE gateway<br/>live updates"]
 
-  subgraph EDGE["2 · Edge"]
-    CDN["Static hosting / CDN<br/>React build"]
-    GW["API Gateway / Ingress<br/>TLS · JWT auth · rate limiting"]
-    SSE["Realtime gateway - SSE<br/>agent steps · live seats & prices"]
-  end
-
-  subgraph SVC["3 · Application services"]
-    AG["AI Agent service<br/>LLM orchestration · guardrails · approval tokens"]
-    MCP["MCP tool server<br/>search · fare rules · hold · book · cancel"]
-    SR["Search & Pricing<br/>Python now, C++ gRPC in Phase 2"]
-    BK["Booking service<br/>saga orchestrator · inventory · idempotency · outbox relay"]
-    PAY["Payment service - mock<br/>tokenization · authorize / capture"]
-    TKT["Ticketing service"]
-    NOT["Notification service"]
-    DIS["Disruption & rebooking<br/>Phase 2"]
-    PRV["Privacy / GDPR erasure<br/>Phase 2"]
-  end
-
-  K{{"Kafka<br/>booking · payment · ticket · inventory.changed<br/>flight.status · erasure · dead-letter"}}
-
-  subgraph DATA["4 · Data"]
-    PG[("PostgreSQL<br/>bookings · seats · outbox · idempotency keys<br/>fare rules + pgvector + full-text")]
-    RD[("Redis<br/>seat holds with TTL · offers · rate limits · search cache")]
-  end
-
-  subgraph AI["5 · AI"]
-    LLM["LLM provider<br/>hosted model / Ollama"]
-    EMB["Embedding model<br/>all-MiniLM-L6-v2, local CPU"]
-  end
-
-  subgraph SIM["6 · Simulated airline world"]
-    SEED["Seed data<br/>airports · routes · schedules · seat maps"]
-    BOTS["Traffic bots<br/>other passengers"]
-    INJ["Disruption & chaos injector"]
-  end
-
-  subgraph OPS["7 · Platform & observability"]
-    OTEL["OpenTelemetry → Prometheus · Grafana · traces<br/>Phase 2"]
-    CICD["GitHub Actions → registry → ArgoCD → Kubernetes + Helm<br/>Azure via Terraform · Phase 3"]
-  end
-
-  WEB --> CDN
   WEB -->|REST| GW
-  SSE -.->|SSE stream| WEB
-  MCPC -->|MCP| MCP
-
-  GW -->|rate limit| RD
   GW --> AG
-  GW --> SR
+  GW -->|search and book without AI| SR
   GW --> BK
-
   AG -->|prompt + tools| LLM
-  AG -->|embed query| EMB
-  AG -->|hybrid search| PG
-  AG -->|MCP| MCP
-  AG -.->|agent steps| SSE
+  AG -->|tool calls| MCP
+  AG -->|fare-rule search| PG
   MCP --> SR
   MCP --> BK
-
   SR --> RD
-  SR --> PG
-  BK -->|atomic hold| RD
-  BK -->|booking + outbox in one transaction| PG
+  BK -->|atomic seat hold| RD
+  BK -->|booking + outbox| PG
+  AG -.->|agent steps| SSE
+  SSE -.->|steps · seats · prices| WEB
+```
+
+### 2. Event backbone (asynchronous)
+
+```mermaid
+flowchart LR
+  BK["Booking service<br/>saga orchestrator"]
+  K{{"Kafka"}}
+  PAY["Payment - mock<br/>authorize · capture · refund"]
+  TKT["Ticketing"]
+  NOT["Notifications"]
+  SSE["SSE gateway → browser"]
+  DIS["Disruption & rebooking<br/>Phase 2"]
+  PRV["GDPR erasure<br/>Phase 2"]
+  SIM["Simulator<br/>traffic bots · disruption injector"]
+
   BK -.->|outbox relay| K
-
-  K -.-> PAY
-  K -.-> TKT
+  K -.->|commands| PAY
+  K -.->|commands| TKT
+  PAY -.->|results| K
+  TKT -.->|results| K
+  K -.->|results| BK
   K -.-> NOT
-  K -.-> DIS
-  K -.-> PRV
-  K -.-> BK
   K -.->|inventory.changed| SSE
-  PAY -.-> K
-  TKT -.-> K
-  DIS -.-> K
-  PRV --> PG
-
-  SEED --> PG
-  BOTS -->|REST| GW
-  INJ -.->|flight.status| K
-
-  SVC -.->|telemetry| OTEL
-  CICD -->|deploys| SVC
+  K -.->|flight.status| DIS
+  K -.-> PRV
+  SIM -.->|flight.status| K
 ```
 
 The airline side (schedules, seat inventory, pricing, delays) is **simulated**, so failures and flash sales can be triggered on demand. Everything downstream is real: concurrency, events, sagas and the AI agent.
@@ -102,12 +68,13 @@ The airline side (schedules, seat inventory, pricing, delays) is **simulated**, 
 
 A user asks the agent: *"Window seat Bangalore to Goa on Friday under ₹6k."*
 
+### Part 1: the agent finds and holds a seat
+
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as User
   participant W as React app
-  participant G as API Gateway
   participant A as AI Agent
   participant L as LLM
   participant M as MCP tools
@@ -115,15 +82,9 @@ sequenceDiagram
   participant B as Booking
   participant R as Redis
   participant P as Postgres
-  participant K as Kafka
-  participant Y as Payment
-  participant T as Ticketing
-  participant E as SSE gateway
 
   U->>W: Window seat BLR to GOI Friday under ₹6k
-  W->>G: POST /agent/chat with JWT
-  G->>R: rate limit check
-  G->>A: forward request
+  W->>A: POST /agent/chat - JWT checked at the gateway
   A->>L: user request + tool list
   L-->>A: call search_flights
   A->>M: search_flights(BLR, GOI, Fri)
@@ -132,32 +93,55 @@ sequenceDiagram
   S-->>A: offers with offer_id, price, expiry
   A->>M: get_fare_rules(offer)
   M->>P: pgvector + full-text search
-  A-->>E: agent steps
-  E-->>W: Found 3 options under ₹6k
+  A-->>W: streams steps over SSE - found 3 options
   A->>M: hold_seat(offer, 14A)
   M->>B: POST /holds with Idempotency-Key
   B->>R: SET hold NX with TTL - atomic
   B-->>A: held for 10 minutes
   A-->>W: confirmation card - price, seat, rules
+  Note over A,B: The agent can hold a seat but cannot book. Booking needs the user's click.
+```
+
+### Part 2: the user confirms and the saga books it
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as React app
+  participant B as Booking
+  participant P as Postgres
+  participant K as Kafka
+  participant Y as Payment
+  participant T as Ticketing
+  participant E as SSE gateway
+
   U->>W: clicks Confirm
-  W->>G: POST /bookings/confirm
-  G->>B: one-time approval token bound to booking + amount
+  W->>B: POST /bookings/confirm + approval token
+  B->>B: verify token is bound to this booking + amount
   B->>P: save booking + outbox row in one transaction
   B-->>K: BookingCreated via outbox relay
   K->>Y: authorize payment, key = booking_id
-  Y-->>K: PaymentAuthorized
-  K->>B: payment authorized
-  B->>P: confirm seat - UNIQUE flight + seat
-  B-->>K: TicketRequested
-  K->>T: issue ticket
-  T-->>K: TicketIssued
-  K->>B: ticket issued
-  B-->>K: CapturePayment
-  K->>Y: capture money
-  B->>P: status CONFIRMED
-  K-->>E: booking.confirmed + inventory.changed
-  E-->>W: Booked! Seat 14A
-  Note over B,Y: Any failure runs compensation in reverse - void or refund payment, release seat, mark CANCELLED
+  alt payment authorized
+    Y-->>K: PaymentAuthorized
+    K->>B: payment authorized
+    B->>P: confirm seat - UNIQUE flight + seat
+    B-->>K: TicketRequested
+    K->>T: issue ticket
+    T-->>K: TicketIssued
+    K->>B: ticket issued
+    B-->>K: CapturePayment
+    K->>Y: capture money
+    B->>P: status CONFIRMED
+    K-->>E: booking.confirmed + inventory.changed
+    E-->>W: Booked! Seat 14A
+  else payment declined or a later step fails
+    K->>B: failure event
+    B-->>K: compensations - void or refund, release seat
+    B->>P: status CANCELLED
+    K-->>E: booking.cancelled
+    E-->>W: Booking failed, seat released, no charge
+  end
 ```
 
 Key rules this flow guarantees:
@@ -166,6 +150,14 @@ Key rules this flow guarantees:
 - **No lost events:** the booking and its event are written in one database transaction (transactional outbox).
 - **No charge without a ticket:** payment is authorized first and captured only after the ticket is issued.
 - **No booking without consent:** the agent can only hold seats. Booking needs a one-time approval token created by the user's click.
+
+## Deployment and observability
+
+- **Local mode:** every service in one process, no Docker (see below).
+- **Full mode:** each service in its own container with Kafka, Redis and PostgreSQL (Docker Compose).
+- **CI:** GitHub Actions runs lint and tests on every push, plus integration tests against real infrastructure.
+- **Phase 2:** OpenTelemetry traces one booking across all services; metrics in Prometheus and Grafana.
+- **Phase 3:** Kubernetes with Helm, deployed by ArgoCD (GitOps), infrastructure on Azure via Terraform.
 
 ## Two run modes, same code
 
