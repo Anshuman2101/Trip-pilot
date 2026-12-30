@@ -5,10 +5,10 @@ build-backend = "hatchling.build"
 [project]
 name = "trippilot-booking"
 version = "0.1.0"
-description = "Flight inventory, Redis seat holds and idempotent bookings for TripPilot"
+description = "Flight inventory, Redis seat holds, idempotent bookings and the booking saga for TripPilot"
 requires-python = ">=3.12"
 dependencies = [
-    "trippilot-common",
+    "trippilot-common[kafka]",
     "redis>=5.2",
     "asyncpg>=0.30",
 ]

@@ -1,3 +1,5 @@
+"""Behaviour specific to the in-memory bus. Shared behaviour is in test_event_bus.py."""
+
 import asyncio
 
 import pytest
@@ -23,53 +25,9 @@ async def settle(bus: InMemoryEventBus) -> None:
 
 @pytest.fixture
 async def bus():
-    bus = InMemoryEventBus()
+    bus = InMemoryEventBus(retry_delays=(0, 0))
     yield bus
     await bus.stop()
-
-
-async def test_every_consumer_group_receives_every_event(bus: InMemoryEventBus) -> None:
-    payments: list[int] = []
-    notifications: list[int] = []
-    bus.subscribe("bookings", "payment", recorder(payments))
-    bus.subscribe("bookings", "notifications", recorder(notifications))
-    await bus.start()
-
-    await bus.publish("bookings", make_event(1))
-    await settle(bus)
-
-    assert payments == [1]
-    assert notifications == [1]
-
-
-async def test_events_are_handled_in_publish_order(bus: InMemoryEventBus) -> None:
-    seen: list[int] = []
-    bus.subscribe("bookings", "payment", recorder(seen))
-    await bus.start()
-
-    for n in range(50):
-        await bus.publish("bookings", make_event(n))
-    await settle(bus)
-
-    assert seen == list(range(50))
-
-
-async def test_failing_handler_does_not_block_later_events(bus: InMemoryEventBus) -> None:
-    seen: list[int] = []
-
-    async def flaky(event: Event) -> None:
-        if event.payload["n"] == 1:
-            raise RuntimeError("boom")
-        seen.append(event.payload["n"])
-
-    bus.subscribe("bookings", "payment", flaky)
-    await bus.start()
-
-    for n in range(3):
-        await bus.publish("bookings", make_event(n))
-    await settle(bus)
-
-    assert seen == [0, 2]
 
 
 async def test_idle_waits_for_events_published_by_handlers(bus: InMemoryEventBus) -> None:

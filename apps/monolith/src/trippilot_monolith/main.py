@@ -1,54 +1,44 @@
-"""Local mode: every service runs in this one process, wired to an in-memory event bus.
+"""Local mode: every service in this one process, on an in-memory event bus, SQLite and fakeredis.
 
 Run with: uvicorn trippilot_monolith.main:create_app --factory --reload
 """
-
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
 
 from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
 
 from trippilot_booking.module import BookingModule
 from trippilot_common.adapters.memory_bus import InMemoryEventBus
+from trippilot_common.app import build_app
 from trippilot_common.config import AppMode, Settings
 from trippilot_common.db import create_engine
-from trippilot_common.service import ServiceModule
+from trippilot_payment.module import PaymentModule
+from trippilot_ticketing.module import TicketingModule
 
 
-def create_app(
-    settings: Settings | None = None, modules: Sequence[ServiceModule] | None = None
-) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     if settings.app_mode is not AppMode.LOCAL:
         raise ValueError(
             "The monolith only runs in local mode; in full mode each service runs on its own."
         )
 
-    bus = InMemoryEventBus()
-    engine = create_engine(settings.database_url)
+    # One database per service, as in full mode.
+    settings.local_data_dir.mkdir(parents=True, exist_ok=True)
+    engines = {
+        name: create_engine(f"sqlite+aiosqlite:///{(settings.local_data_dir / name).as_posix()}.db")
+        for name in ("booking", "payment", "ticketing")
+    }
     # In-process Redis: runs the same Lua scripts as real Redis. Holds vanish on restart.
     redis = FakeAsyncRedis(server=FakeServer(), decode_responses=True)
-    if modules is None:
-        modules = [BookingModule(engine, redis)]
-
-    @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        for module in modules:
-            await module.start()
-        await bus.start()
-        yield
-        await bus.stop()
-        await redis.aclose()
-        await engine.dispose()
-
-    app = FastAPI(title="TripPilot (local mode)", lifespan=lifespan)
-    app.state.bus = bus
-    for module in modules:
-        module.register(app, bus)
-
-    @app.get("/health")
-    async def health() -> dict[str, object]:
-        return {"status": "ok", "mode": settings.app_mode, "services": [m.name for m in modules]}
-
-    return app
+    modules = [
+        BookingModule(engines["booking"], redis),
+        PaymentModule(engines["payment"], decline_rate=settings.payment_decline_rate),
+        TicketingModule(engines["ticketing"], failure_rate=settings.ticketing_failure_rate),
+    ]
+    return build_app(
+        "TripPilot (local mode)",
+        settings.app_mode,
+        InMemoryEventBus(),
+        modules,
+        on_shutdown=[redis.aclose, *(engine.dispose for engine in engines.values())],
+    )

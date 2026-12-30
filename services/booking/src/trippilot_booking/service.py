@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
@@ -20,8 +21,16 @@ from trippilot_booking.errors import (
     SeatsUnavailable,
 )
 from trippilot_booking.holds import Hold, RedisSeatHolds
-from trippilot_booking.models import BookedSeat, Booking, BookingStatus, Flight, IdempotencyKey
+from trippilot_booking.models import (
+    BookedSeat,
+    Booking,
+    BookingStatus,
+    Flight,
+    IdempotencyKey,
+    OutboxMessage,
+)
 from trippilot_booking.seed import SEAT_NUMBERS
+from trippilot_common.contracts import AuthorizePayment
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +40,15 @@ def fingerprint(request: dict[str, Any]) -> str:
 
 
 class BookingService:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], holds: RedisSeatHolds) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        holds: RedisSeatHolds,
+        on_outbox_write: Callable[[], None],
+    ) -> None:
         self._sessions = sessions
         self._holds = holds
+        self._on_outbox_write = on_outbox_write
 
     async def add_missing_flights(self, flights: list[Flight]) -> None:
         first, last = min(f.departs_at for f in flights), max(f.departs_at for f in flights)
@@ -117,10 +132,12 @@ class BookingService:
         await self._holds.release(await self.get_hold(hold_id))
 
     async def create_booking(
-        self, hold_id: str, passenger_name: str, idempotency_key: str
+        self, hold_id: str, passenger_name: str, payment_token: str, idempotency_key: str
     ) -> tuple[Booking, bool]:
-        """Turn a hold into a booking. Returns the booking and whether it is a replay."""
-        request_hash = fingerprint({"hold_id": hold_id, "passenger_name": passenger_name})
+        """Turn a hold into a booking and start its saga. Returns it and whether it's a replay."""
+        request_hash = fingerprint(
+            {"hold_id": hold_id, "passenger_name": passenger_name, "payment_token": payment_token}
+        )
         # Read the hold first. A concurrent retry of this request commits before releasing the
         # hold, so if the hold is gone because of it, the replay check below finds its booking.
         hold = await self._holds.get(hold_id)
@@ -137,20 +154,38 @@ class BookingService:
             flight_id=hold.flight_id,
             status=BookingStatus.PENDING,
             passenger_name=passenger_name,
+            seat_nos=list(hold.seats),
             total_inr=flight.fare_inr * len(hold.seats),
             created_at=now,
-            seats=[BookedSeat(flight_id=hold.flight_id, seat_no=seat) for seat in hold.seats],
         )
         try:
             async with self._sessions.begin() as session:
                 session.add(booking)
-                session.add(
-                    IdempotencyKey(
-                        key=idempotency_key,
-                        request_hash=request_hash,
-                        booking_id=booking.booking_id,
-                        created_at=now,
-                    )
+                await session.flush()  # rows below reference the booking
+                session.add_all(
+                    [
+                        *(
+                            BookedSeat(
+                                flight_id=hold.flight_id,
+                                seat_no=seat,
+                                booking_id=booking.booking_id,
+                            )
+                            for seat in hold.seats
+                        ),
+                        IdempotencyKey(
+                            key=idempotency_key,
+                            request_hash=request_hash,
+                            booking_id=booking.booking_id,
+                            created_at=now,
+                        ),
+                        OutboxMessage.of(
+                            AuthorizePayment(
+                                booking_id=booking.booking_id,
+                                amount_inr=booking.total_inr,
+                                payment_token=payment_token,
+                            )
+                        ),
+                    ]
                 )
         except IntegrityError:
             # Lost a race: the same request was retried concurrently, or a seat was sold meanwhile.
@@ -158,6 +193,7 @@ class BookingService:
                 return previous, True
             raise SeatsUnavailable(hold.seats) from None
 
+        self._on_outbox_write()
         try:
             await self._holds.release(hold)
         except RedisError:

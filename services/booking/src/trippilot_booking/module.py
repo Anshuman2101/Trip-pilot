@@ -1,4 +1,4 @@
-"""Wires the booking service into an app: routes, error responses, tables and seed data."""
+"""Wires the booking service into an app: routes, saga handlers, outbox relay, tables, seed data."""
 
 from datetime import date, timedelta
 
@@ -11,8 +11,11 @@ from trippilot_booking.api import build_router
 from trippilot_booking.errors import BookingError
 from trippilot_booking.holds import RedisSeatHolds
 from trippilot_booking.models import Base
+from trippilot_booking.outbox import OutboxRelay
+from trippilot_booking.saga import BookingSaga
 from trippilot_booking.seed import generate_schedule
 from trippilot_booking.service import BookingService
+from trippilot_common.contracts import PAYMENT_EVENTS, TICKETING_EVENTS
 from trippilot_common.events import EventBus
 
 
@@ -31,21 +34,35 @@ class BookingModule:
         hold_ttl: timedelta = timedelta(minutes=10),
         schedule_start: date | None = None,
         schedule_days: int = 14,
+        relay_interval: float = 1.0,
     ) -> None:
         self._engine = engine
         self._schedule_start = schedule_start
         self._schedule_days = schedule_days
+        self._bus: EventBus | None = None
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self.relay = OutboxRelay(sessions, interval=relay_interval)
         self.service = BookingService(
-            async_sessionmaker(engine, expire_on_commit=False), RedisSeatHolds(redis, hold_ttl)
+            sessions, RedisSeatHolds(redis, hold_ttl), on_outbox_write=self.relay.notify
         )
+        self.saga = BookingSaga(sessions, on_outbox_write=self.relay.notify)
 
     def register(self, app: FastAPI, bus: EventBus) -> None:
         app.include_router(build_router(self.service))
         app.add_exception_handler(BookingError, _error_response)
+        bus.subscribe(PAYMENT_EVENTS, self.name, self.saga.handle)
+        bus.subscribe(TICKETING_EVENTS, self.name, self.saga.handle)
+        self._bus = bus
 
     async def start(self) -> None:
+        if self._bus is None:
+            raise RuntimeError("register() must run before start()")
         # create_all is enough while the schema is young; migrations (Alembic) come later.
         async with self._engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
         start = self._schedule_start or date.today()
         await self.service.add_missing_flights(generate_schedule(start, self._schedule_days))
+        self.relay.start(self._bus)
+
+    async def stop(self) -> None:
+        await self.relay.stop()

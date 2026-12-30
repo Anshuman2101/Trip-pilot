@@ -87,6 +87,8 @@ class HoldOut(BaseModel):
 class BookingRequest(BaseModel):
     hold_id: str
     passenger_name: str = Field(min_length=1, max_length=100)
+    # From the payment provider's card form. Test tokens: tok_visa, tok_chargeDeclined.
+    payment_token: str = Field(default="tok_visa", min_length=1, max_length=100)
 
 
 class BookingOut(BaseModel):
@@ -96,6 +98,8 @@ class BookingOut(BaseModel):
     passenger_name: str
     seats: list[str]
     total_inr: int
+    ticket_no: str | None
+    cancel_reason: str | None
     created_at: datetime
 
     @classmethod
@@ -105,8 +109,10 @@ class BookingOut(BaseModel):
             flight_id=booking.flight_id,
             status=booking.status,
             passenger_name=booking.passenger_name,
-            seats=sorted(seat.seat_no for seat in booking.seats),
+            seats=sorted(booking.seat_nos),
             total_inr=booking.total_inr,
+            ticket_no=booking.ticket_no,
+            cancel_reason=booking.cancel_reason,
             created_at=booking.created_at,
         )
 
@@ -160,7 +166,7 @@ def build_router(service: BookingService) -> APIRouter:
         request: BookingRequest, response: Response, idempotency_key: IdempotencyKeyHeader
     ) -> BookingOut:
         booking, replayed = await service.create_booking(
-            request.hold_id, request.passenger_name, idempotency_key
+            request.hold_id, request.passenger_name, request.payment_token, idempotency_key
         )
         _mark_replay(response, replayed)
         return BookingOut.of(booking)

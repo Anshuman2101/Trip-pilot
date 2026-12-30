@@ -1,11 +1,10 @@
 """Local-mode EventBus: in-process asyncio queues, no broker needed."""
 
 import asyncio
-import logging
+from collections.abc import Sequence
 
+from trippilot_common.adapters.delivery import RETRY_DELAYS, dead_letter_topic, deliver
 from trippilot_common.events import Event, Handler
-
-logger = logging.getLogger(__name__)
 
 
 class InMemoryEventBus:
@@ -14,7 +13,8 @@ class InMemoryEventBus:
     Unlike Kafka, events are not retained: anything published before a group subscribes is lost.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, retry_delays: Sequence[float] = RETRY_DELAYS) -> None:
+        self._retry_delays = retry_delays
         self._queues: dict[str, dict[str, asyncio.Queue[Event]]] = {}
         self._handlers: dict[tuple[str, str], Handler] = {}
         self._workers: list[asyncio.Task[None]] = []
@@ -67,11 +67,8 @@ class InMemoryEventBus:
         while True:
             event = await queue.get()
             try:
-                await handler(event)
-            except Exception:
-                logger.exception(
-                    "handler failed (topic=%s group=%s event_id=%s)", topic, group, event.event_id
-                )
+                if not await deliver(event, handler, self._retry_delays):
+                    await self.publish(dead_letter_topic(topic), event)
             finally:
                 queue.task_done()
                 self._pending -= 1

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-payment"
+version = "0.1.0"
+description = "Mock payment provider for TripPilot: authorize, capture and void"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-common[kafka]",
+    "asyncpg>=0.30",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_payment"]

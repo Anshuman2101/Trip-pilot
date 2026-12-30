@@ -2,11 +2,14 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import ForeignKey, Index, String
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy import JSON, ForeignKey, Index, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from trippilot_common.contracts import Message, to_event
 from trippilot_common.db import UTCDateTime
+from trippilot_common.events import Event
 
 
 class Base(DeclarativeBase):
@@ -30,7 +33,9 @@ class Flight(Base):
 
 
 class BookingStatus(StrEnum):
-    PENDING = "PENDING"
+    PENDING = "PENDING"  # waiting for the payment to be authorized
+    PAYMENT_AUTHORIZED = "PAYMENT_AUTHORIZED"  # money blocked, waiting for the ticket
+    TICKETED = "TICKETED"  # ticket issued, waiting for the money to be captured
     CONFIRMED = "CONFIRMED"
     CANCELLED = "CANCELLED"
 
@@ -40,11 +45,14 @@ class Booking(Base):
 
     booking_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     flight_id: Mapped[str] = mapped_column(ForeignKey("flights.flight_id"))
-    status: Mapped[BookingStatus] = mapped_column(String(16))
+    status: Mapped[BookingStatus] = mapped_column(String(20))
     passenger_name: Mapped[str] = mapped_column(String(100))
+    # Kept after cancellation, when the seats' rows in booked_seats are deleted.
+    seat_nos: Mapped[list[str]] = mapped_column(JSON)
     total_inr: Mapped[int]
+    ticket_no: Mapped[str | None] = mapped_column(String(20))
+    cancel_reason: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
-    seats: Mapped[list["BookedSeat"]] = relationship(lazy="selectin", cascade="all, delete-orphan")
 
 
 class BookedSeat(Base):
@@ -66,3 +74,39 @@ class IdempotencyKey(Base):
     request_hash: Mapped[str] = mapped_column(String(64))
     booking_id: Mapped[str] = mapped_column(ForeignKey("bookings.booking_id"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class OutboxMessage(Base):
+    """A message to publish, saved in the same transaction as the change that caused it."""
+
+    __tablename__ = "outbox"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    topic: Mapped[str] = mapped_column(String(100))
+    key: Mapped[str] = mapped_column(String(100))
+    type: Mapped[str] = mapped_column(String(50))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+
+    @classmethod
+    def of(cls, message: Message) -> "OutboxMessage":
+        event = to_event(message)
+        return cls(
+            event_id=event.event_id,
+            topic=message.topic,
+            key=event.key,
+            type=event.type,
+            payload=event.payload,
+            created_at=event.occurred_at,
+        )
+
+    def to_event(self) -> Event:
+        return Event(
+            type=self.type,
+            key=self.key,
+            payload=self.payload,
+            event_id=self.event_id,
+            occurred_at=self.created_at,
+        )

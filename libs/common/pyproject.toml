@@ -14,5 +14,8 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
 ]
 
+[project.optional-dependencies]
+kafka = ["aiokafka>=0.13"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/trippilot_common"]

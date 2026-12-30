@@ -15,5 +15,9 @@ class ServiceModule(Protocol):
         ...
 
     async def start(self) -> None:
-        """Prepare storage (tables, seed data) before the first request."""
+        """Prepare storage (tables, seed data) and start background work."""
+        ...
+
+    async def stop(self) -> None:
+        """Stop background work."""
         ...
