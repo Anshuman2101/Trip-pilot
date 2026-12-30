@@ -12,7 +12,7 @@ Many users can try to reserve the same seat at the same moment (flash sales, the
 - Only the hold that owns a seat can release it: the release script deletes a seat key only if it still contains that hold's id. After a TTL expiry the seat may belong to someone else.
 - A **booking** turns a hold into rows in PostgreSQL. Every sold seat is a row in `booked_seats` with primary key `(flight_id, seat_no)`, written in the same transaction as the booking. This constraint, not Redis, is what makes double-booking impossible.
 - Before holding, the service reads PostgreSQL for seats that are already sold. Search results ignore holds: search is a hint, the hold is the real check.
-- Local mode runs the same Lua scripts on fakeredis (in-process). SQLite transactions start with `BEGIN IMMEDIATE`, otherwise concurrent read-then-write transactions fail with `database is locked` and lose updates.
+- Local mode runs the same Lua scripts on fakeredis (in-process). SQLite runs in WAL mode; transactions that write start with `BEGIN IMMEDIATE`, otherwise concurrent read-then-write transactions fail with `database is locked` and lose updates. Read-only transactions start with a plain `BEGIN`, so reads never queue for the write lock (a load test showed status polling starving the saga when they did).
 
 ## Consequences
 

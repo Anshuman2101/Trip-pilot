@@ -16,6 +16,7 @@ from trippilot_booking.saga import BookingSaga
 from trippilot_booking.seed import generate_schedule
 from trippilot_booking.service import BookingService
 from trippilot_common.contracts import PAYMENT_EVENTS, TICKETING_EVENTS
+from trippilot_common.db import read_only
 from trippilot_common.events import EventBus
 
 
@@ -41,9 +42,10 @@ class BookingModule:
         self._schedule_days = schedule_days
         self._bus: EventBus | None = None
         sessions = async_sessionmaker(engine, expire_on_commit=False)
+        readers = async_sessionmaker(read_only(engine), expire_on_commit=False)
         self.relay = OutboxRelay(sessions, interval=relay_interval)
         self.service = BookingService(
-            sessions, RedisSeatHolds(redis, hold_ttl), on_outbox_write=self.relay.notify
+            sessions, readers, RedisSeatHolds(redis, hold_ttl), on_outbox_write=self.relay.notify
         )
         self.saga = BookingSaga(sessions, on_outbox_write=self.relay.notify)
 

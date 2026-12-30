@@ -27,7 +27,7 @@ from trippilot_common.contracts import (
     parse,
     to_event,
 )
-from trippilot_common.db import UTCDateTime
+from trippilot_common.db import UTCDateTime, read_only
 from trippilot_common.events import Event, EventBus
 
 # Like a payment provider's test card that is always declined.
@@ -72,6 +72,7 @@ class PaymentModule:
     ) -> None:
         self._engine = engine
         self._sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self._readers = async_sessionmaker(read_only(engine), expire_on_commit=False)
         self._decline_rate = decline_rate
         self._random = rng or random.Random()
         self._bus: EventBus | None = None
@@ -124,7 +125,7 @@ class PaymentModule:
 
         @router.get("/payments/{booking_id}")
         async def get_payment(booking_id: str) -> PaymentOut:
-            async with self._sessions() as session:
+            async with self._readers() as session:
                 payment = await session.get(Payment, booking_id)
             if payment is None:
                 raise HTTPException(404, f"no payment for booking {booking_id}")

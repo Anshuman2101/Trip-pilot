@@ -78,7 +78,8 @@ jobs:
       - run: pytest -m integration
 
   # The k6 flash-sale script at low load against local mode: proves the script works and that no
-  # seat is sold twice. Not a benchmark: shared CI machines give noisy numbers.
+  # seat is sold twice. Not a benchmark: shared CI machines and SQLite's single writer give noisy,
+  # slow timings, so the latency limits here are loose on purpose; correctness checks are strict.
   loadtest:
     runs-on: ubuntu-latest
     steps:
@@ -106,7 +107,7 @@ jobs:
           exit 1
       - name: Flash sale (20 buyers per second)
         run: >-
-          k6 run -e PEAK_RATE=20 -e DURATION=15s -e P99_MS=2000 -e SAGA_P99_MS=10000
+          k6 run -e PEAK_RATE=20 -e DURATION=15s -e P99_MS=5000 -e SAGA_P99_MS=30000
           -e SUMMARY_FILE=k6-summary.md loadtest/flash-sale.js
       - name: Seats in the database match the successful responses
         run: grep -q "| Database agrees with responses | yes |" k6-summary.md

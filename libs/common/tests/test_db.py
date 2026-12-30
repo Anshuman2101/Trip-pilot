@@ -4,7 +4,30 @@ from pathlib import Path
 
 from sqlalchemy import Column, Integer, MetaData, Table, select, text
 
-from trippilot_common.db import UTCDateTime, create_engine
+from trippilot_common.db import UTCDateTime, create_engine, read_only
+
+
+async def test_a_long_read_on_sqlite_does_not_block_writers(tmp_path: Path) -> None:
+    # Found under load: every read took the write lock, so status polling starved the saga.
+    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    async with engine.begin() as connection:
+        await connection.execute(text("CREATE TABLE counter (n INTEGER)"))
+        await connection.execute(text("INSERT INTO counter VALUES (0)"))
+
+    async with read_only(engine).begin() as reader:
+        assert (await reader.execute(text("SELECT n FROM counter"))).scalar_one() == 0
+
+        async def write() -> None:
+            async with engine.begin() as writer:
+                await writer.execute(text("UPDATE counter SET n = 1"))
+
+        await asyncio.wait_for(write(), timeout=2)
+        # The reader keeps its snapshot until it finishes.
+        assert (await reader.execute(text("SELECT n FROM counter"))).scalar_one() == 0
+
+    async with read_only(engine).connect() as connection:
+        assert (await connection.execute(text("SELECT n FROM counter"))).scalar_one() == 1
+    await engine.dispose()
 
 
 async def test_concurrent_read_then_write_transactions_on_sqlite_neither_fail_nor_lose_updates(

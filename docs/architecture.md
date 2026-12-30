@@ -271,7 +271,7 @@ Services never talk to infrastructure directly. They depend on **ports** (interf
 | EventBus | In-memory asyncio queues | Kafka |
 | Seat holds | fakeredis (same Lua scripts) | Redis |
 | Database | SQLite | PostgreSQL |
-| Vector search | In-memory vectors + BM25 | pgvector + Postgres full-text search |
+| Vector search | In-memory vectors (NumPy) + BM25 | pgvector (HNSW) + Postgres full-text search |
 | LLM | Scripted fake / hosted model | Local (Ollama) or hosted model |
 
 Local mode hides network problems (redelivery, latency, partitions), so the full-mode adapters are tested against real Kafka, Redis and PostgreSQL in CI.
@@ -281,7 +281,7 @@ Each mode has a small launcher that picks the adapters and starts the services:
 | Launcher | Runs | Adapters |
 |---|---|---|
 | `apps/monolith` (`trippilot_monolith.main`) | booking, payment and ticketing in one process | in-memory bus, one SQLite file per service, fakeredis |
-| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking) |
+| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent) |
 
 Kafka topics, keyed by `booking_id`:
 
@@ -305,5 +305,6 @@ Kafka topics, keyed by `booking_id`:
 | Booking + seat holds + idempotency | Done |
 | Saga (payment + ticketing services), outbox, Kafka adapter, full-mode launchers | Done |
 | Traffic simulator, k6 flash-sale test (smoke run in CI) | Done |
-| AI agent, MCP tools, fare-rule search, evals | Next |
+| Fare-rule search (RAG retrieval): rule book, MiniLM embeddings, pgvector, retrieval evaluation | Done |
+| AI agent, MCP tools, guardrails, agent evals | Next |
 | React UI, Docker Compose | Planned |

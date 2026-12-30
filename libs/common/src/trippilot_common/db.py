@@ -21,15 +21,29 @@ def create_engine(url: str) -> AsyncEngine:
         dbapi_connection.isolation_level = None  # we emit BEGIN ourselves, see below
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys = ON")
+        # Write-ahead log: readers see a snapshot and never wait for the writer, or it for them.
+        cursor.execute("PRAGMA journal_mode = WAL")
+        cursor.execute("PRAGMA synchronous = NORMAL")
         cursor.close()
 
     @event.listens_for(engine.sync_engine, "begin")
     def _on_begin(connection: Any) -> None:
-        # Take the write lock up front. With a plain BEGIN, two transactions that read and then
-        # write deadlock, and SQLite fails one of them immediately with SQLITE_BUSY.
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        if connection.get_execution_options().get(_READ_ONLY):
+            connection.exec_driver_sql("BEGIN")
+        else:
+            # Writers take the write lock up front. With a plain BEGIN, two transactions that read
+            # and then write deadlock, and SQLite fails one of them at once with SQLITE_BUSY.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
 
     return engine
+
+
+_READ_ONLY = "trippilot_read_only"
+
+
+def read_only(engine: AsyncEngine) -> AsyncEngine:
+    """The same engine for transactions that only read: on SQLite they don't take the write lock."""
+    return engine.execution_options(**{_READ_ONLY: True})
 
 
 class UTCDateTime(TypeDecorator[datetime]):

@@ -6,7 +6,7 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 2 of 4. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work. A traffic simulator and a k6 flash-sale test exercise them under contention. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL + Redis + Kafka in CI. The AI agent comes next.
+> **Status:** Step 3 of 4, first half. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. Fare-rule search for the AI agent works and is measured on labelled questions. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. The agent itself (MCP tools, guardrails) comes next.
 
 ## Highlights
 
@@ -14,7 +14,7 @@
 - **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
 - **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
 - **AI agent with MCP tools** (planned): searches and books flights, requires human approval before payment, measured by an evaluation suite.
-- **Hybrid search over fare rules** (planned): pgvector (meaning) + Postgres full-text search (keywords), with cited answers.
+- **Fare-rule search for the agent** (built): rule sections embedded with all-MiniLM-L6-v2 and stored in pgvector, with cited results and "not in the rules" for uncovered questions. Keyword, vector and hybrid search are all measured on 59 labelled questions: vector search ranks the right section first 97% of the time and in the top 5 every time, so it is the default ([ADR-0008](docs/decisions/0008-fare-rule-search-pgvector-measured-default.md)).
 
 ## Architecture
 
@@ -61,6 +61,16 @@ curl http://127.0.0.1:8000/payments/<booking_id>     # CAPTURED
 - Book with `"payment_token": "tok_chargeDeclined"`: the booking ends `CANCELLED` and the seats are free again.
 - Start with `TICKETING_FAILURE_RATE=1` to watch a ticketing failure void the payment: nobody is charged.
 
+### Ask the fare rules
+
+```bash
+curl "http://127.0.0.1:8000/fare-rules/search?q=Can+I+get+my+money+back+on+a+Monsoon+Air+Saver+ticket"
+curl "http://127.0.0.1:8000/fare-rules/search?q=Can+I+bring+my+dog"     # "found": false
+python -m trippilot_agent.evals.retrieval                                  # keyword vs vector vs hybrid
+```
+
+The first start downloads the embedding model (about 80 MB) into `models/` and checks its SHA-256.
+
 ### Simulate traffic
 
 With the app running, start simulated passengers who search, hold (and sometimes abandon) and book:
@@ -91,6 +101,7 @@ apps/monolith/   local mode: every service in one process on the in-memory bus
 simulator/       traffic bots: simulated passengers using the public API
 loadtest/        k6 flash-sale test
 tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic
+models/          downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
 docs/            architecture, decisions (ADRs), setup guides
 ```
 

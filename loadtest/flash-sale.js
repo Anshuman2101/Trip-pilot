@@ -139,7 +139,8 @@ function post(path, body, idempotencyKey, name) {
 
 function waitForSaga(bookingId) {
   const started = Date.now();
-  for (let attempt = 0; attempt < 100; attempt++) {
+  // Poll like a browser would (every 0.5 s); faster polling becomes the load itself.
+  for (let attempt = 0; attempt < 60; attempt++) {
     const status = http
       .get(`${BASE_URL}/bookings/${bookingId}`, { tags: { name: 'booking_status' } })
       .json('status');
@@ -148,9 +149,9 @@ function waitForSaga(bookingId) {
       check(status, { 'saga: confirmed': (s) => s === 'CONFIRMED' });
       return;
     }
-    sleep(0.1);
+    sleep(0.5);
   }
-  check(bookingId, { 'saga: finished within 10 s': () => false });
+  check(bookingId, { 'saga: finished within 30 s': () => false });
 }
 
 function markdownReport(data) {

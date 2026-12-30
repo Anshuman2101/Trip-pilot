@@ -43,10 +43,12 @@ class BookingService:
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
+        readers: async_sessionmaker[AsyncSession],
         holds: RedisSeatHolds,
         on_outbox_write: Callable[[], None],
     ) -> None:
         self._sessions = sessions
+        self._readers = readers  # for transactions that only read
         self._holds = holds
         self._on_outbox_write = on_outbox_write
 
@@ -81,12 +83,12 @@ class BookingService:
             )
             .order_by(Flight.departs_at)
         )
-        async with self._sessions() as session:
+        async with self._readers() as session:
             rows = (await session.execute(query)).all()
         return [(flight, len(SEAT_NUMBERS) - n_sold) for flight, n_sold in rows]
 
     async def seat_map(self, flight_id: str) -> tuple[Flight, dict[str, str]]:
-        async with self._sessions() as session:
+        async with self._readers() as session:
             flight = await self._flight(session, flight_id)
             sold = set(
                 await session.scalars(
@@ -104,7 +106,7 @@ class BookingService:
     ) -> tuple[Hold, bool]:
         if unknown := set(seats) - set(SEAT_NUMBERS):
             raise InvalidSeats(f"no such seats on this aircraft: {', '.join(sorted(unknown))}")
-        async with self._sessions() as session:
+        async with self._readers() as session:
             await self._flight(session, flight_id)
             sold = list(
                 await session.scalars(
@@ -145,7 +147,7 @@ class BookingService:
             return previous, True
         if hold is None:
             raise HoldExpired(f"hold {hold_id} has expired or been released")
-        async with self._sessions() as session:
+        async with self._readers() as session:
             flight = await self._flight(session, hold.flight_id)
 
         now = datetime.now(UTC)
@@ -201,14 +203,14 @@ class BookingService:
         return booking, False
 
     async def get_booking(self, booking_id: str) -> Booking:
-        async with self._sessions() as session:
+        async with self._readers() as session:
             booking = await session.get(Booking, booking_id)
         if booking is None:
             raise NotFound(f"booking {booking_id} not found")
         return booking
 
     async def _replay(self, idempotency_key: str, request_hash: str) -> Booking | None:
-        async with self._sessions() as session:
+        async with self._readers() as session:
             record = await session.get(IdempotencyKey, idempotency_key)
             if record is None:
                 return None
