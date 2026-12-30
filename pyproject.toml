@@ -12,7 +12,7 @@ known-first-party = ["trippilot_*"]
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
-testpaths = ["libs", "services", "apps", "tests"]
+testpaths = ["libs", "services", "simulator", "apps", "tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = ["integration: runs against real PostgreSQL, Redis and Kafka (needs the TEST_* variables, see CI)"]
