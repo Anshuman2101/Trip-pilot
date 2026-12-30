@@ -6,12 +6,12 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 2 of 4. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL + Redis + Kafka in CI. Load test and the AI agent come next.
+> **Status:** Step 2 of 4. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work. A traffic simulator and a k6 flash-sale test exercise them under contention. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL + Redis + Kafka in CI. The AI agent comes next.
 
 ## Highlights
 
 - **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
-- **No double-booking under load** (built; k6 numbers next): atomic Redis seat holds + database constraints.
+- **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
 - **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
 - **AI agent with MCP tools** (planned): searches and books flights, requires human approval before payment, measured by an evaluation suite.
 - **Hybrid search over fare rules** (planned): pgvector (meaning) + Postgres full-text search (keywords), with cited answers.
@@ -61,13 +61,36 @@ curl http://127.0.0.1:8000/payments/<booking_id>     # CAPTURED
 - Book with `"payment_token": "tok_chargeDeclined"`: the booking ends `CANCELLED` and the seats are free again.
 - Start with `TICKETING_FAILURE_RATE=1` to watch a ticketing failure void the payment: nobody is charged.
 
+### Simulate traffic
+
+With the app running, start simulated passengers who search, hold (and sometimes abandon) and book:
+
+```bash
+python -m trippilot_simulator --bots 20 --duration 60
+python -m trippilot_simulator --route BLR-GOI --days 1    # everyone on one route: real contention
+```
+
+It prints progress every 5 s, then the booking outcomes and the number of double-booked seats (always 0).
+
+### Load test
+
+[k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) flash sale: buyers arrive at a fixed rate and race for the 180 seats of one flight.
+
+```bash
+k6 run loadtest/flash-sale.js
+```
+
+It fails if a seat is sold twice or p99 latency exceeds the limit, and compares seats sold with the database. How to run it for real numbers: [docs/guides/04-load-test.md](docs/guides/04-load-test.md).
+
 ## Repository layout
 
 ```
 libs/common/     shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
 services/        one package per service: booking, payment, ticketing (agent next)
 apps/monolith/   local mode: every service in one process on the in-memory bus
-tests/e2e/       the whole booking saga through HTTP, in both modes
+simulator/       traffic bots: simulated passengers using the public API
+loadtest/        k6 flash-sale test
+tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic
 docs/            architecture, decisions (ADRs), setup guides
 ```
 

@@ -11,6 +11,7 @@ Use this on any machine that can run Docker (e.g. a personal laptop). Later guid
 | Docker Desktop (or Docker Engine) | any recent | `docker run hello-world` | full mode (guides 01, 02, 04) |
 | Node.js | 20 LTS | `node --version` | React UI (guide 01) |
 | Ollama | any recent | `ollama --version` | local LLM (guide 03) |
+| k6 | any recent | `k6 version` | load test (guide 04) |
 
 On Windows, install Docker Desktop with the **WSL 2** backend. Start Docker Desktop once before running `docker run hello-world`.
 
@@ -53,7 +54,7 @@ ruff check .
 pytest
 ```
 
-**Expected:** `All checks passed!` and every test passing (e.g. `64 passed, 46 skipped`). The skipped ones are the same tests on real PostgreSQL, Redis and Kafka; CI runs them, and [guide 02](02-integration-tests.md) shows how to run them yourself.
+**Expected:** `All checks passed!` and every test passing (e.g. `67 passed, 46 skipped`). The skipped ones are the same tests on real PostgreSQL, Redis and Kafka; CI runs them, and [guide 02](02-integration-tests.md) shows how to run them yourself.
 
 Start local mode:
 
@@ -86,5 +87,5 @@ The agent joins `services` in Step 3.
 | 01: Run the full stack with Docker Compose | Step 4 |
 | 02: [Run integration tests against real Kafka/Redis/Postgres](02-integration-tests.md) | Step 2 (ready) |
 | 03: Use a local LLM with Ollama and run the agent evals | Step 3 |
-| 04: Load test with k6 and record the numbers | Step 4 |
+| 04: [Load test with k6 and record the numbers](04-load-test.md) | Step 2 (ready; full-mode numbers after Step 4) |
 | 05: Record the demo | Step 4 |

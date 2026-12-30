@@ -304,6 +304,6 @@ Kafka topics, keyed by `booking_id`:
 | Simulated airline schedule (8 airports, 2 airlines, A320 seat maps) | Done |
 | Booking + seat holds + idempotency | Done |
 | Saga (payment + ticketing services), outbox, Kafka adapter, full-mode launchers | Done |
-| Traffic simulator, k6 flash-sale script | Next |
-| AI agent, MCP tools, fare-rule search, evals | Planned |
+| Traffic simulator, k6 flash-sale test (smoke run in CI) | Done |
+| AI agent, MCP tools, fare-rule search, evals | Next |
 | React UI, Docker Compose | Planned |
