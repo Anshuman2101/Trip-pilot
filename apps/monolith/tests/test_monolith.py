@@ -16,7 +16,7 @@ def test_runs_every_service_with_one_sqlite_file_each(tmp_path: Path) -> None:
     assert health == {
         "status": "ok",
         "mode": "local",
-        "services": ["booking", "payment", "ticketing"],
+        "services": ["booking", "payment", "ticketing", "agent"],
     }
     assert sorted(p.name for p in tmp_path.glob("*.db")) == [
         "booking.db",

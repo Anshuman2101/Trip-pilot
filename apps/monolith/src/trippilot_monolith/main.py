@@ -6,6 +6,9 @@ Run with: uvicorn trippilot_monolith.main:create_app --factory --reload
 from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
 
+from trippilot_agent.fare_rules.embeddings import MiniLMEmbedder
+from trippilot_agent.fare_rules.stores import InMemoryRuleStore
+from trippilot_agent.module import AgentModule
 from trippilot_booking.module import BookingModule
 from trippilot_common.adapters.memory_bus import InMemoryEventBus
 from trippilot_common.app import build_app
@@ -34,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         BookingModule(engines["booking"], redis),
         PaymentModule(engines["payment"], decline_rate=settings.payment_decline_rate),
         TicketingModule(engines["ticketing"], failure_rate=settings.ticketing_failure_rate),
+        AgentModule(InMemoryRuleStore(), MiniLMEmbedder(settings.models_dir)),
     ]
     return build_app(
         "TripPilot (local mode)",

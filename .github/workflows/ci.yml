@@ -18,9 +18,15 @@ jobs:
             requirements-dev.txt
             **/pyproject.toml
       - run: pip install -r requirements-dev.txt
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: embedding-model-913d7300 # the model's checksum: a new model gets a new cache
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
+      - name: Retrieval evaluation on the run page
+        run: python -m trippilot_agent.evals.retrieval >> "$GITHUB_STEP_SUMMARY"
 
   # The same tests again, on real PostgreSQL, Redis and Kafka instead of SQLite, fakeredis and
   # the in-memory bus; plus the full-mode tests (three separate services talking over Kafka).
@@ -28,7 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # PostgreSQL 16 with the pgvector extension.
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: trippilot
           POSTGRES_PASSWORD: trippilot
@@ -64,6 +71,10 @@ jobs:
             requirements-dev.txt
             **/pyproject.toml
       - run: pip install -r requirements-dev.txt
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: embedding-model-913d7300
       - run: pytest -m integration
 
   # The k6 flash-sale script at low load against local mode: proves the script works and that no
@@ -80,13 +91,17 @@ jobs:
             requirements-dev.txt
             **/pyproject.toml
       - run: pip install -r requirements-dev.txt
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: embedding-model-913d7300
       - uses: grafana/setup-k6-action@v1
       - name: Start TripPilot in local mode
         env:
           LOCAL_DATA_DIR: ${{ runner.temp }}/trippilot-data
         run: |
           nohup uvicorn trippilot_monolith.main:create_app --factory --port 8000 > uvicorn.log 2>&1 &
-          for _ in $(seq 30); do curl -sf http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          for _ in $(seq 90); do curl -sf http://127.0.0.1:8000/health && exit 0; sleep 1; done
           cat uvicorn.log
           exit 1
       - name: Flash sale (20 buyers per second)

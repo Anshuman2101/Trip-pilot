@@ -4,6 +4,7 @@
 -e services/booking
 -e services/payment
 -e services/ticketing
+-e services/agent
 -e simulator
 -e apps/monolith
 pytest>=8.3

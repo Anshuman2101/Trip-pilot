@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-agent"
+version = "0.1.0"
+description = "TripPilot's AI travel agent: fare-rule search (RAG), and later MCP tools and the agent loop"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-common",
+    "asyncpg>=0.30",
+    "httpx2>=2.18",
+    "numpy>=2.0",
+    "onnxruntime>=1.20",
+    "pgvector>=0.4",
+    "snowballstemmer>=2.2",
+    "tokenizers>=1.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_agent"]
