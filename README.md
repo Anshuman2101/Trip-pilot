@@ -18,7 +18,9 @@
 
 ## Architecture
 
-See [docs/architecture.md](docs/architecture.md) for the design, [docs/diagrams.md](docs/diagrams.md) for diagrams of each build step, and [docs/decisions](docs/decisions) for the reasoning behind each choice.
+See [docs/architecture.md](docs/architecture.md) for the design and [docs/decisions](docs/decisions) for the reasoning behind each choice.
+
+**New to the project?** [docs/interactive-guide.html](docs/interactive-guide.html) explains every step from zero: theory, step-by-step animated flows, diagrams, real search results, quizzes, and a glossary of every technology used. GitHub shows HTML files as code, so download the file (or clone the repository) and open it in a browser.
 
 ## Run it locally (no Docker needed)
 
@@ -102,7 +104,7 @@ simulator/       traffic bots: simulated passengers using the public API
 loadtest/        k6 flash-sale test
 tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic
 models/          downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
-docs/            architecture, decisions (ADRs), setup guides
+docs/            interactive guide, architecture, decisions (ADRs), setup guides
 ```
 
 ## License
