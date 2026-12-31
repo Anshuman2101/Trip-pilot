@@ -97,7 +97,7 @@ flowchart TB
 
 ## Zoomed-in views
 
-Two closer views of the same system.
+Two closer views of the same system. Diagrams of each build step (seat holds, saga, outbox, load test, fare-rule search) are in [diagrams.md](diagrams.md).
 
 ### 1. Request path (synchronous)
 

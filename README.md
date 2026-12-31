@@ -18,7 +18,7 @@
 
 ## Architecture
 
-See [docs/architecture.md](docs/architecture.md) for the design and [docs/decisions](docs/decisions) for the reasoning behind each choice.
+See [docs/architecture.md](docs/architecture.md) for the design, [docs/diagrams.md](docs/diagrams.md) for diagrams of each build step, and [docs/decisions](docs/decisions) for the reasoning behind each choice.
 
 ## Run it locally (no Docker needed)
 
