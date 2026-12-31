@@ -65,7 +65,7 @@ curl http://127.0.0.1:8000/payments/<booking_id>     # CAPTURED
 
 ```bash
 curl "http://127.0.0.1:8000/fare-rules/search?q=Can+I+get+my+money+back+on+a+Monsoon+Air+Saver+ticket"
-curl "http://127.0.0.1:8000/fare-rules/search?q=Can+I+bring+my+dog"     # "found": false
+curl "http://127.0.0.1:8000/fare-rules/search?q=Do+I+need+a+visa+for+Thailand"  # "found": false
 python -m trippilot_agent.evals.retrieval                                  # keyword vs vector vs hybrid
 ```
 
