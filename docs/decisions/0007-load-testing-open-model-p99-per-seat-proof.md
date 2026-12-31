@@ -22,7 +22,7 @@ The resume claim is "no double-booking under a flash-sale load, at p99 X ms". Th
 
 - A regression that sells a seat twice fails CI, not just a dashboard.
 - Local-mode numbers are limited by SQLite (one writer at a time) and are not comparable with full mode. The CI run therefore keeps its correctness checks strict and its latency limits loose.
-- **Found by this test:** at only 20 buyers/s in local mode, 121 of 180 bookings were not confirmed within 10 s and saga p95 was 51 s, because every SQLite transaction, even a read, took the single write lock, and status polling every 100 ms starved the saga. Fix: WAL mode plus read-only transactions without the write lock (seat map p99 2.4 s to 0.16 s), and the script polls like a browser (every 0.5 s). After the fix all 180 bookings confirmed; the remaining saga latency is SQLite's single writer, which full mode (PostgreSQL) doesn't have.
+- **Found by this test:** at only 20 buyers/s in local mode, 121 of 180 bookings were not confirmed within 10 s and saga p95 was 51 s, because every SQLite transaction, even a read, took the single write lock, and status polling every 100 ms starved the saga. Fix: WAL mode plus read-only transactions without the write lock (seat map p99 2.4 s to 0.34 s, status checks 2.2 s to 0.29 s), and the script polls like a browser (every 0.5 s). After the fix all 180 bookings confirmed (book p99 3.2 s, saga p99 10.9 s); the remaining saga latency is SQLite's single writer, which full mode (PostgreSQL) doesn't have.
 - The saga is asynchronous: under load, "booked" returns fast while confirmation lags. Measuring booked-to-confirmed separately makes that visible instead of hiding it.
 
 ## Alternatives considered
