@@ -18,14 +18,14 @@ flowchart TB
   end
 
   subgraph CORE["Request services"]
-    AG["AI Agent<br/>guardrails · approval tokens"]
-    MCP["MCP tool server<br/>search · fare rules · hold · book"]
+    AG["AI Agent<br/>guardrails · proposals"]
+    MCP["MCP tool server<br/>search · fare rules · hold · propose"]
     SR["Search & Pricing<br/>C++ gRPC in Phase 2"]
     BK["Booking service<br/>holds · idempotency · saga orchestrator · outbox"]
   end
 
   subgraph AI["AI"]
-    LLM["LLM<br/>hosted model / Ollama"]
+    LLM["LLM<br/>Gemini / OpenAI / Ollama"]
     EMB["Embedding model<br/>all-MiniLM-L6-v2"]
   end
 
@@ -105,9 +105,9 @@ Two closer views of the same system. Every build step is explained from zero, wi
 flowchart LR
   WEB["React web app<br/>search · seat map · AI chat"]
   GW["API Gateway<br/>TLS · JWT · rate limits"]
-  AG["AI Agent<br/>guardrails · approval tokens"]
-  LLM["LLM<br/>hosted model / Ollama"]
-  MCP["MCP tool server<br/>search · fare rules · hold · book"]
+  AG["AI Agent<br/>guardrails · proposals"]
+  LLM["LLM<br/>Gemini / OpenAI / Ollama"]
+  MCP["MCP tool server<br/>search · fare rules · hold · propose"]
   SR["Search & Pricing<br/>C++ gRPC in Phase 2"]
   BK["Booking service<br/>holds · idempotency · saga"]
   RD[("Redis<br/>seat holds · offers<br/>rate limits · cache")]
@@ -179,22 +179,26 @@ sequenceDiagram
   participant P as Postgres
 
   U->>W: Window seat BLR to GOI Friday under ₹6k
-  W->>A: POST /agent/chat - JWT checked at the gateway
-  A->>L: user request + tool list
+  W->>A: POST /agent/chat - budget ₹6,000 set by the app, not read from the chat
+  A->>L: system rules + history + tool list
   L-->>A: call search_flights
-  A->>M: search_flights(BLR, GOI, Fri)
+  A->>M: search_flights(BLR, GOI, Fri) - MCP, with the chat session in the metadata
   M->>S: search
-  S->>R: cached results?
-  S-->>A: offers with offer_id, price, expiry
-  A->>M: get_fare_rules(offer)
-  M->>P: pgvector + full-text search
-  A-->>W: streams steps over SSE - found 3 options
-  A->>M: hold_seat(offer, 14A)
+  S-->>M: flights with fare and seats left
+  M-->>A: tool result, back to the LLM
+  A->>M: search_fare_rules(question)
+  M->>P: pgvector search
+  Note over A,M: The ids of the sections read are remembered: an answer citing any other section is blocked.
+  A->>M: hold_seats(TP105, [14A])
+  M->>M: within budget? one hold per chat?
   M->>B: POST /holds with Idempotency-Key
-  B->>R: SET hold NX with TTL - atomic
-  B-->>A: held for 10 minutes
-  A-->>W: confirmation card - price, seat, rules
-  Note over A,B: The agent can hold a seat but cannot book. Booking needs the user's click.
+  B->>R: hold every seat or none - Lua script, 10-minute TTL
+  B-->>M: hold_id, expires_at
+  A->>M: propose_booking(hold_id, passenger)
+  M->>M: re-check hold and budget, store a proposal
+  M-->>A: "waiting for the traveller" - no proposal id
+  A-->>W: reply + proposal card (id, seats, total, expiry)
+  Note over A,B: No tool books or pays. Only the traveller's Confirm does.
 ```
 
 ### Part 2: the user confirms and the saga books it
@@ -204,6 +208,7 @@ sequenceDiagram
   autonumber
   actor U as User
   participant W as React app
+  participant A as AI Agent
   participant B as Booking
   participant P as Postgres
   participant K as Kafka
@@ -211,9 +216,10 @@ sequenceDiagram
   participant T as Ticketing
   participant E as SSE gateway
 
-  U->>W: clicks Confirm
-  W->>B: POST /bookings/confirm + approval token
-  B->>B: verify token is bound to this booking + amount
+  U->>W: clicks Confirm, enters card
+  W->>A: POST /agent/proposals/{id}/confirm + payment token
+  A->>A: proposal open? price unchanged?
+  A->>B: POST /bookings, Idempotency-Key = proposal-{id}
   B->>P: save booking (PENDING) + seat rows (UNIQUE flight + seat) + AuthorizePayment in the outbox, one transaction
   B-->>K: outbox relay publishes AuthorizePayment, key = booking_id
   K->>Y: authorize payment (block the money)
@@ -252,7 +258,8 @@ Key rules this flow guarantees:
 - **No lost events:** a state change and the command it causes are written in one database transaction (transactional outbox, [ADR-0005](decisions/0005-orchestrated-saga-with-transactional-outbox.md)).
 - **No harm from duplicates:** Kafka delivers at least once, so every step is idempotent: the saga moves a booking only from the expected status, and payment and ticketing answer a repeated command with the outcome they saved ([ADR-0006](decisions/0006-kafka-delivery-at-least-once-with-dead-letters.md)).
 - **No charge without a ticket:** payment is authorized first and captured only after the ticket is issued; if ticketing fails, the authorization is voided.
-- **No booking without consent:** the agent can only hold seats. Booking needs a one-time approval token created by the user's click.
+- **No booking without consent:** no MCP tool books or pays. The agent proposes; only the traveller's Confirm, with the payment token from the card form, creates the booking. The model never sees the proposal id, and the proposal id is the booking's Idempotency-Key, so a double click books once ([ADR-0009](decisions/0009-agent-mcp-tools-traveller-confirms.md)).
+- **No spending above the budget:** the budget is set by the app and checked in the tools when holding and when proposing, whatever the prompt says.
 
 ## Deployment and observability
 
@@ -272,7 +279,7 @@ Services never talk to infrastructure directly. They depend on **ports** (interf
 | Seat holds | fakeredis (same Lua scripts) | Redis |
 | Database | SQLite | PostgreSQL |
 | Vector search | In-memory vectors (NumPy) + BM25 | pgvector (HNSW) + Postgres full-text search |
-| LLM | Scripted fake / hosted model | Local (Ollama) or hosted model |
+| LLM | Scripted model (tests) or any OpenAI-compatible API (Gemini, OpenAI) | Any OpenAI-compatible API, or Ollama on the machine |
 
 Local mode hides network problems (redelivery, latency, partitions), so the full-mode adapters are tested against real Kafka, Redis and PostgreSQL in CI.
 
@@ -280,8 +287,8 @@ Each mode has a small launcher that picks the adapters and starts the services:
 
 | Launcher | Runs | Adapters |
 |---|---|---|
-| `apps/monolith` (`trippilot_monolith.main`) | booking, payment and ticketing in one process | in-memory bus, one SQLite file per service, fakeredis |
-| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent) |
+| `apps/monolith` (`trippilot_monolith.main`) | booking, payment, ticketing and the agent in one process | in-memory bus, one SQLite file per service, fakeredis, in-memory vectors |
+| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent); the agent calls booking over HTTP (`BOOKING_URL`) |
 
 Kafka topics, keyed by `booking_id`:
 
@@ -306,5 +313,6 @@ Kafka topics, keyed by `booking_id`:
 | Saga (payment + ticketing services), outbox, Kafka adapter, full-mode launchers | Done |
 | Traffic simulator, k6 flash-sale test (smoke run in CI) | Done |
 | Fare-rule search (RAG retrieval): rule book, MiniLM embeddings, pgvector, retrieval evaluation | Done |
-| AI agent, MCP tools, guardrails, agent evals | Next |
+| AI agent: MCP tools (read-only public server at `/mcp/`), guardrails in code, proposals the traveller confirms, any OpenAI-compatible model | Done |
+| Agent exam: 20 scenarios against a real model, on demand in CI; Ollama comparison | Next |
 | React UI, Docker Compose | Planned |

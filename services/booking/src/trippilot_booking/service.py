@@ -87,6 +87,17 @@ class BookingService:
             rows = (await session.execute(query)).all()
         return [(flight, len(SEAT_NUMBERS) - n_sold) for flight, n_sold in rows]
 
+    async def get_flight(self, flight_id: str) -> tuple[Flight, int]:
+        """One flight and its seats left."""
+        async with self._readers() as session:
+            flight = await self._flight(session, flight_id)
+            sold = await session.scalar(
+                select(func.count())
+                .select_from(BookedSeat)
+                .where(BookedSeat.flight_id == flight_id)
+            )
+        return flight, len(SEAT_NUMBERS) - (sold or 0)
+
     async def seat_map(self, flight_id: str) -> tuple[Flight, dict[str, str]]:
         async with self._readers() as session:
             flight = await self._flight(session, flight_id)

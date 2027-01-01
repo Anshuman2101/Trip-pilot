@@ -6,14 +6,14 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 3 of 4, first half. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. Fare-rule search for the AI agent works and is measured on labelled questions. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. The agent itself (MCP tools, guardrails) comes next.
+> **Status:** Step 3 of 4, second part. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent works: it searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: an exam of the agent against a real model.
 
 ## Highlights
 
 - **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
 - **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
 - **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
-- **AI agent with MCP tools** (planned): searches and books flights, requires human approval before payment, measured by an evaluation suite.
+- **AI agent with MCP tools** (built; real-model exam next): the tools run on an MCP server, and the read-only ones are open to any MCP client. No tool can book or pay: the agent proposes, and only the traveller's Confirm books, once, however often it is clicked. The budget, ownership of holds and argument checks are enforced in code, so a hijacked prompt can't spend money. An answer citing a fare rule the agent never looked up is blocked. It works with any OpenAI-compatible model (Gemini, OpenAI, Ollama), and tests use a scripted one, so CI needs no key ([ADR-0009](docs/decisions/0009-agent-mcp-tools-traveller-confirms.md)).
 - **Fare-rule search for the agent** (built): rule sections embedded with all-MiniLM-L6-v2 and stored in pgvector, with cited results and "not in the rules" for uncovered questions. Keyword, vector and hybrid search are all measured on 59 labelled questions: vector search ranks the right section first 97% of the time and in the top 5 every time, so it is the default ([ADR-0008](docs/decisions/0008-fare-rule-search-pgvector-measured-default.md)).
 
 ## Architecture
@@ -73,6 +73,28 @@ python -m trippilot_agent.evals.retrieval                                  # key
 
 The first start downloads the embedding model (about 80 MB) into `models/` and checks its SHA-256.
 
+### Chat with the agent
+
+Needs a model: copy `.env.example` to `.env` and fill in the `LLM_*` lines (a free Gemini key works). Without one, `/agent/chat` answers 503 and everything else still works.
+
+```bash
+# 1. Ask. budget_inr is set by the app, and the tools refuse anything above it.
+curl -X POST http://127.0.0.1:8000/agent/chat -H "Content-Type: application/json" \
+  -d '{"message": "A window seat from Bengaluru to Goa on 8 January for Asha Rao", "budget_inr": 6000}'
+# -> reply, the tool steps it took, and a proposal: seats, total, expiry, proposal_id
+
+# 2. Keep chatting with the same session_id
+curl -X POST http://127.0.0.1:8000/agent/chat -H "Content-Type: application/json" \
+  -d '{"message": "Can I get a refund if I cancel?", "session_id": "<session_id>"}'
+# -> an answer citing fare-rule sections, e.g. [trippilot-air-saver#cancellation-and-refunds]
+
+# 3. Confirm: this is the traveller's button, not the agent. The saga takes it from here.
+curl -X POST http://127.0.0.1:8000/agent/proposals/<proposal_id>/confirm \
+  -H "Content-Type: application/json" -d '{"payment_token": "tok_visa"}'
+```
+
+MCP clients on the same machine (VS Code, Claude Desktop) can use the read-only tools at `http://localhost:8000/mcp/`.
+
 ### Simulate traffic
 
 With the app running, start simulated passengers who search, hold (and sometimes abandon) and book:
@@ -98,11 +120,11 @@ It fails if a seat is sold twice or p99 latency exceeds the limit, and compares 
 
 ```
 libs/common/     shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
-services/        one package per service: booking, payment, ticketing (agent next)
+services/        one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop)
 apps/monolith/   local mode: every service in one process on the in-memory bus
 simulator/       traffic bots: simulated passengers using the public API
 loadtest/        k6 flash-sale test
-tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic
+tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
 models/          downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
 docs/            interactive guide, architecture, decisions (ADRs), setup guides
 ```

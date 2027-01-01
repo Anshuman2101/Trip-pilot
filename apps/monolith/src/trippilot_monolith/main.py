@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from trippilot_agent.fare_rules.embeddings import MiniLMEmbedder
 from trippilot_agent.fare_rules.stores import InMemoryRuleStore
+from trippilot_agent.llm import ChatModel, model_from_settings
 from trippilot_agent.module import AgentModule
 from trippilot_booking.module import BookingModule
 from trippilot_common.adapters.memory_bus import InMemoryEventBus
@@ -18,7 +19,8 @@ from trippilot_payment.module import PaymentModule
 from trippilot_ticketing.module import TicketingModule
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, model: ChatModel | None = None) -> FastAPI:
+    """``model`` replaces the language model set by LLM_* (tests pass a scripted one)."""
     settings = settings or Settings()
     if settings.app_mode is not AppMode.LOCAL:
         raise ValueError(
@@ -37,7 +39,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         BookingModule(engines["booking"], redis),
         PaymentModule(engines["payment"], decline_rate=settings.payment_decline_rate),
         TicketingModule(engines["ticketing"], failure_rate=settings.ticketing_failure_rate),
-        AgentModule(InMemoryRuleStore(), MiniLMEmbedder(settings.models_dir)),
+        AgentModule(
+            InMemoryRuleStore(),
+            MiniLMEmbedder(settings.models_dir),
+            model=model or model_from_settings(settings),
+        ),
     ]
     return build_app(
         "TripPilot (local mode)",

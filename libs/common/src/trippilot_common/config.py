@@ -1,7 +1,7 @@
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # Simulated failures, between 0 (never) and 1 (always).
     payment_decline_rate: float = Field(default=0.0, ge=0, le=1)
     ticketing_failure_rate: float = Field(default=0.0, ge=0, le=1)
+    # The AI agent's language model: any OpenAI-compatible chat API with tool calling.
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: SecretStr | None = None
+    # Full mode: where the agent reaches the booking service. Local mode calls it in-process.
+    booking_url: str = "http://localhost:8001"
 
     def require_database_url(self) -> str:
         if not self.database_url:

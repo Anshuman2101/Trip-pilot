@@ -145,6 +145,10 @@ def build_router(service: BookingService) -> APIRouter:
             ],
         )
 
+    @router.get("/flights/{flight_id}")
+    async def get_flight(flight_id: str) -> FlightOut:
+        return FlightOut.of(*await service.get_flight(flight_id))
+
     @router.post("/holds", status_code=201)
     async def hold_seats(
         request: HoldRequest, response: Response, idempotency_key: IdempotencyKeyHeader

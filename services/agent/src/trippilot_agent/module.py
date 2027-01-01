@@ -1,15 +1,73 @@
-"""Wires the agent service into an app. Step 3a: the fare-rule search API."""
+"""Wires the agent service into an app: fare-rule search, the chat agent, the traveller's
+confirmation, and TripPilot's read-only MCP server for outside AI clients (at /mcp/)."""
 
-from typing import Annotated
+from contextlib import AsyncExitStack
+from datetime import datetime
+from typing import Annotated, Any
 
-from fastapi import APIRouter, FastAPI, Query
-from pydantic import BaseModel
+import httpx2 as httpx
+from fastapi import APIRouter, FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 
+from trippilot_agent.agent import Agent, Reply
+from trippilot_agent.approvals import ApprovalError, confirm
+from trippilot_agent.booking_api import BookingApi
 from trippilot_agent.fare_rules.documents import load_chunks
 from trippilot_agent.fare_rules.embeddings import Embedder
 from trippilot_agent.fare_rules.search import FareRuleSearch, Method
 from trippilot_agent.fare_rules.stores import RuleStore, Scope
+from trippilot_agent.llm import ChatModel, LlmError
+from trippilot_agent.sessions import Sessions
+from trippilot_agent.tools import build_tool_servers
 from trippilot_common.events import EventBus
+
+
+class AgentModule:
+    name = "agent"
+
+    def __init__(
+        self,
+        store: RuleStore,
+        embedder: Embedder,
+        *,
+        model: ChatModel | None = None,
+        booking_url: str | None = None,
+    ) -> None:
+        """``booking_url`` None means the booking service runs in this same app (local mode)."""
+        self._store = store
+        self.fare_rules = FareRuleSearch(store, embedder)
+        self.model = model
+        self._booking_url = booking_url
+        self.sessions = Sessions()
+        self._running = AsyncExitStack()
+
+    def register(self, app: FastAPI, bus: EventBus) -> None:
+        if self._booking_url:
+            http = httpx.AsyncClient(base_url=self._booking_url, timeout=10)
+        else:
+            http = httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://booking.local", timeout=10
+            )
+        self.booking = BookingApi(http)
+        self.public_tools, self.agent_tools = build_tool_servers(
+            self.booking, self.fare_rules, self.sessions
+        )
+        self.agent = Agent(self.model, self.agent_tools) if self.model else None
+        app.include_router(_fare_rules_router(self.fare_rules))
+        app.include_router(_agent_router(self))
+        app.mount("/mcp", self.public_tools.streamable_http_app(streamable_http_path="/"))
+
+    async def start(self) -> None:
+        await self._store.prepare()
+        await self.fare_rules.index(load_chunks())
+        # A mounted MCP app's own lifespan never runs, so its session manager is started here.
+        await self._running.enter_async_context(self.public_tools.session_manager.run())
+
+    async def stop(self) -> None:
+        await self._running.aclose()
+        await self.booking.aclose()
+        if (close := getattr(self.model, "aclose", None)) is not None:
+            await close()
 
 
 class RuleOut(BaseModel):
@@ -26,25 +84,7 @@ class SearchOut(BaseModel):
     results: list[RuleOut]
 
 
-class AgentModule:
-    name = "agent"
-
-    def __init__(self, store: RuleStore, embedder: Embedder) -> None:
-        self._store = store
-        self.fare_rules = FareRuleSearch(store, embedder)
-
-    def register(self, app: FastAPI, bus: EventBus) -> None:
-        app.include_router(_router(self.fare_rules))
-
-    async def start(self) -> None:
-        await self._store.prepare()
-        await self.fare_rules.index(load_chunks())
-
-    async def stop(self) -> None:
-        pass
-
-
-def _router(fare_rules: FareRuleSearch) -> APIRouter:
+def _fare_rules_router(fare_rules: FareRuleSearch) -> APIRouter:
     router = APIRouter(tags=["fare rules"])
 
     @router.get("/fare-rules/search")
@@ -74,3 +114,119 @@ def _router(fare_rules: FareRuleSearch) -> APIRouter:
         )
 
     return router
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    session_id: str | None = Field(default=None, max_length=64)
+    # Set by the traveller, not read from the chat: the tools refuse anything above it.
+    budget_inr: int | None = Field(default=None, ge=1, le=10_000_000)
+
+
+class ProposalOut(BaseModel):
+    proposal_id: str
+    flight_id: str
+    seats: list[str]
+    passenger_name: str
+    total_inr: int
+    expires_at: datetime
+
+
+class StepOut(BaseModel):
+    tool: str
+    arguments: dict[str, Any]
+    ok: bool
+    result: str
+
+
+class CitationOut(BaseModel):
+    id: str
+    citation: str
+
+
+class UsageOut(BaseModel):
+    model_calls: int
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+
+
+class ChatOut(BaseModel):
+    session_id: str
+    reply: str
+    proposals: list[ProposalOut]  # waiting for the traveller's Confirm
+    citations: list[CitationOut]
+    steps: list[StepOut]
+    usage: UsageOut
+    stopped: str | None
+
+
+class ConfirmIn(BaseModel):
+    # From the payment provider's card form. Test tokens: tok_visa, tok_chargeDeclined.
+    payment_token: str = Field(default="tok_visa", min_length=1, max_length=100)
+
+
+def _agent_router(module: AgentModule) -> APIRouter:
+    router = APIRouter(tags=["agent"])
+
+    @router.post("/agent/chat")
+    async def chat(request: ChatIn) -> ChatOut:
+        if module.agent is None:
+            raise HTTPException(
+                503,
+                "No language model configured: set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY "
+                "(see .env.example).",
+            )
+        if request.session_id is None:
+            session = module.sessions.create()
+        elif (session := module.sessions.get(request.session_id)) is None:
+            raise HTTPException(404, "Unknown chat session: start a new one without session_id.")
+        if request.budget_inr is not None:
+            session.budget_inr = request.budget_inr
+        try:
+            reply = await module.agent.chat(session, request.message)
+        except LlmError as error:
+            raise HTTPException(502, f"The language model failed: {error}") from error
+        return _chat_out(session.session_id, reply)
+
+    @router.post("/agent/proposals/{proposal_id}/confirm", status_code=201)
+    async def confirm_proposal(proposal_id: str, request: ConfirmIn) -> dict[str, Any]:
+        """The traveller's Confirm button: books exactly the proposed seats at that price."""
+        try:
+            return await confirm(
+                module.sessions, module.booking, proposal_id, request.payment_token
+            )
+        except ApprovalError as error:
+            raise HTTPException(error.status_code, error.detail) from error
+
+    return router
+
+
+def _chat_out(session_id: str, reply: Reply) -> ChatOut:
+    return ChatOut(
+        session_id=session_id,
+        reply=reply.text,
+        proposals=[
+            ProposalOut(
+                proposal_id=p.proposal_id,
+                flight_id=p.flight_id,
+                seats=p.seats,
+                passenger_name=p.passenger_name,
+                total_inr=p.total_inr,
+                expires_at=p.expires_at,
+            )
+            for p in reply.proposals
+        ],
+        citations=[CitationOut(id=i, citation=c) for i, c in reply.citations],
+        steps=[
+            StepOut(tool=s.tool, arguments=s.arguments, ok=s.ok, result=s.result)
+            for s in reply.steps
+        ],
+        usage=UsageOut(
+            model_calls=reply.usage.model_calls,
+            tool_calls=reply.usage.tool_calls,
+            input_tokens=reply.usage.input_tokens,
+            output_tokens=reply.usage.output_tokens,
+        ),
+        stopped=reply.stopped,
+    )
