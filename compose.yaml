@@ -1,0 +1,122 @@
+# Full mode on one machine: docker compose up --build --wait, then http://localhost:8000
+# Only nginx is published, and only to this machine. The passwords are for local use.
+name: trippilot
+
+x-service: &service
+  restart: unless-stopped
+  depends_on: &infrastructure
+    postgres: { condition: service_healthy }
+    kafka: { condition: service_healthy }
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg16
+    environment:
+      POSTGRES_USER: trippilot
+      POSTGRES_PASSWORD: trippilot
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/create-databases.sql:/docker-entrypoint-initdb.d/create-databases.sql:ro
+    healthcheck:
+      # Over TCP: while the databases are being created, the server only answers on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trippilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4.12
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      # The address clients are told to use: the container's name, not localhost.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  booking:
+    <<: *service
+    build: { context: ., target: service, args: { SERVICE: booking } }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://trippilot:trippilot@postgres:5432/booking
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      <<: *infrastructure
+      redis: { condition: service_healthy }
+
+  payment:
+    <<: *service
+    build: { context: ., target: service, args: { SERVICE: payment } }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://trippilot:trippilot@postgres:5432/payment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_DECLINE_RATE: ${PAYMENT_DECLINE_RATE:-0}
+
+  ticketing:
+    <<: *service
+    build: { context: ., target: service, args: { SERVICE: ticketing } }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://trippilot:trippilot@postgres:5432/ticketing
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TICKETING_FAILURE_RATE: ${TICKETING_FAILURE_RATE:-0}
+
+  agent:
+    <<: *service
+    build: { context: ., target: agent, args: { SERVICE: agent } }
+    # LLM_* come from here. Without the file, chat answers 503 and everything else works.
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      APP_MODE: full
+      DATABASE_URL: postgresql+asyncpg://trippilot:trippilot@postgres:5432/agent
+      BOOKING_URL: http://booking:8000
+    extra_hosts:
+      - host.docker.internal:host-gateway # a model served by Ollama on this machine
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  live:
+    <<: *service
+    build: { context: ., target: live, args: { SERVICE: live } }
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  nginx:
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      booking: { condition: service_healthy }
+      payment: { condition: service_healthy }
+      ticketing: { condition: service_healthy }
+      agent: { condition: service_healthy }
+      live: { condition: service_healthy }
+
+volumes:
+  postgres-data:

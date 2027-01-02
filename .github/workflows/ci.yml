@@ -99,6 +99,35 @@ jobs:
           key: embedding-model-913d7300
       - run: pytest -m integration
 
+  # Full mode as containers: builds every image, starts the whole stack with two copies of live,
+  # and uses it through nginx.
+  stack:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.20.0 < Dockerfile
+      - name: Build and start
+        run: docker compose up --build --detach --wait --wait-timeout 300 --scale live=2
+      - name: Use it
+        run: python3 backend/tests/stack/smoke.py
+      - uses: grafana/setup-k6-action@v1
+      - name: Flash sale on the full stack (20 buyers per second)
+        run: >-
+          k6 run -e PEAK_RATE=20 -e DURATION=15s -e P99_MS=5000 -e SAGA_P99_MS=30000
+          -e SUMMARY_FILE=k6-summary.md backend/loadtest/flash-sale.js
+      - name: Seats in the database match the successful responses
+        run: grep -q "| Database agrees with responses | yes |" k6-summary.md
+      - name: Image sizes and container states
+        if: always()
+        run: docker compose images; docker compose ps --all
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
   # The k6 flash-sale script at low load against local mode: proves the script works and that no
   # seat is sold twice. Not a benchmark: shared CI machines and SQLite's single writer give noisy,
   # slow timings, so the latency limits here are loose on purpose; correctness checks are strict.

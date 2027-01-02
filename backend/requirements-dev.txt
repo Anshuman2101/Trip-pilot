@@ -1,5 +1,6 @@
 # Everything needed for backend development and CI. Run from this folder (backend/):
 #   pip install -r requirements-dev.txt
+-c constraints.txt
 -e libs/common
 -e services/booking
 -e services/payment

@@ -6,7 +6,6 @@ Run with: uvicorn trippilot_monolith.main:create_app --factory --reload
 
 from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 
 from trippilot_agent.fare_rules.embeddings import MiniLMEmbedder
 from trippilot_agent.fare_rules.stores import InMemoryRuleStore
@@ -14,7 +13,7 @@ from trippilot_agent.llm import ChatModel, model_from_settings
 from trippilot_agent.module import AgentModule
 from trippilot_booking.module import BookingModule
 from trippilot_common.adapters.memory_bus import InMemoryEventBus
-from trippilot_common.app import build_app
+from trippilot_common.app import build_app, serve_web_app
 from trippilot_common.config import AppMode, Settings
 from trippilot_common.db import create_engine
 from trippilot_live.module import LiveModule
@@ -56,7 +55,5 @@ def create_app(settings: Settings | None = None, *, model: ChatModel | None = No
         modules,
         on_shutdown=[redis.aclose, *(engine.dispose for engine in engines.values())],
     )
-    if (settings.frontend_dist / "index.html").is_file():
-        # Mounted last, so every API route above takes precedence over the web app's files.
-        app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="web")
+    serve_web_app(app, settings.frontend_dist)
     return app

@@ -2,8 +2,10 @@
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from trippilot_common.config import AppMode
 from trippilot_common.events import EventBus
@@ -40,3 +42,10 @@ def build_app(
         return {"status": "ok", "mode": mode, "services": [m.name for m in modules]}
 
     return app
+
+
+def serve_web_app(app: FastAPI, directory: Path) -> None:
+    """Serves the built web app (npm run build) at /, if it is there. Call it last: routes added
+    before it take precedence, so an API path never returns a file."""
+    if (directory / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=directory, html=True), name="web")
