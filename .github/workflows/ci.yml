@@ -121,9 +121,14 @@ jobs:
           -e SUMMARY_FILE=k6-summary.md backend/loadtest/flash-sale.js
       - name: Seats in the database match the successful responses
         run: grep -q "| Database agrees with responses | yes |" k6-summary.md
+      - name: Break it (payment down, Kafka down, a live copy killed, everything restarted)
+        run: python3 backend/tests/stack/drills.py
       - name: Image sizes and container states
         if: always()
-        run: docker compose images; docker compose ps --all
+        run: |
+          docker compose ps --all
+          sizes=$(docker image ls --format '{{.Repository}} {{.Size}}' | grep '^trippilot-' | sort | paste -sd ';')
+          echo "::notice title=Image sizes::$sizes"
       - name: Logs
         if: failure()
         run: docker compose logs --no-color --tail 200

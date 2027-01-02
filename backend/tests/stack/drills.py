@@ -1,0 +1,107 @@
+"""Breaks a running stack on purpose and checks that it recovers. Needs docker compose.
+
+Run from the repository root, with the stack up and two copies of live:
+    python backend/tests/stack/drills.py
+"""
+
+import subprocess
+import time
+
+from smoke import (
+    STREAMS,
+    call,
+    free_seats,
+    get,
+    next_seat_change,
+    open_stream,
+    post,
+    tomorrows_flight,
+)
+
+
+def compose(*arguments: str) -> str:
+    command = ["docker", "compose", *arguments]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+def report(drill: str, result: str) -> None:
+    print(f"::notice title=Drill: {drill}::{result}", flush=True)  # shown on the CI run page
+
+
+def start_booking(flight_id: str) -> str:
+    hold = post("/holds", {"flight_id": flight_id, "seats": [free_seats(flight_id)[0]]})
+    booking = post("/bookings", {"hold_id": hold["hold_id"], "passenger_name": "Asha Rao"})
+    return booking["booking_id"]
+
+
+def assert_stays_pending(booking_id: str, seconds: float = 5) -> None:
+    time.sleep(seconds)
+    status = get(f"/bookings/{booking_id}")["status"]
+    assert status == "PENDING", f"expected PENDING during the outage, got {status}"
+
+
+def seconds_until_confirmed(booking_id: str, timeout: float = 120) -> float:
+    started = time.monotonic()
+    while (status := get(f"/bookings/{booking_id}")["status"]) != "CONFIRMED":
+        waited = time.monotonic() - started
+        assert waited < timeout, f"still {status} after {waited:.0f} s"
+        time.sleep(0.2)
+    return time.monotonic() - started
+
+
+def payment_down(flight_id: str) -> None:
+    compose("stop", "payment")
+    booking_id = start_booking(flight_id)
+    assert_stays_pending(booking_id)
+    compose("up", "--detach", "--wait", "payment")
+    waited = seconds_until_confirmed(booking_id)
+    report("payment down", f"booking accepted, PENDING; CONFIRMED {waited:.1f} s after healthy")
+
+
+def kafka_down(flight_id: str) -> None:
+    compose("stop", "kafka")
+    started = time.monotonic()
+    booking_id = start_booking(flight_id)
+    accepted = time.monotonic() - started
+    assert_stays_pending(booking_id)
+    compose("up", "--detach", "--wait", "kafka")
+    waited = seconds_until_confirmed(booking_id)
+    report(
+        "Kafka down",
+        f"hold + booking accepted in {accepted:.2f} s; CONFIRMED {waited:.1f} s after healthy",
+    )
+
+
+def live_copy_killed(flight_id: str) -> None:
+    streams = [open_stream(flight_id) for _ in range(STREAMS)]
+    victim = compose("ps", "--quiet", "live").split()[0]
+    subprocess.run(["docker", "kill", victim], check=True, capture_output=True)
+    for stream in streams:
+        stream.close()
+    started = time.monotonic()
+    streams = [open_stream(flight_id) for _ in range(STREAMS)]
+    reopened = time.monotonic() - started
+    seat = free_seats(flight_id)[0]
+    hold = post("/holds", {"flight_id": flight_id, "seats": [seat]})
+    changes = [next_seat_change(stream) for stream in streams]
+    for stream in streams:
+        stream.close()
+    assert all(change["seats"] == [seat] for change in changes), changes
+    assert call("DELETE", f"/holds/{hold['hold_id']}")[0] == 204
+    report("one live copy killed", f"{STREAMS} streams reopened in {reopened:.1f} s, all live")
+
+
+def whole_stack_restarted(flight_id: str) -> None:
+    compose("stop", "payment")
+    booking_id = start_booking(flight_id)
+    assert_stays_pending(booking_id)  # its command now waits in Kafka
+    compose("down")
+    compose("up", "--detach", "--wait", "--wait-timeout", "300", "--scale", "live=2")
+    waited = seconds_until_confirmed(booking_id)
+    report("down, then up", f"the half-done booking was CONFIRMED {waited:.1f} s after healthy")
+
+
+if __name__ == "__main__":
+    flight = tomorrows_flight()
+    for drill in (payment_down, kafka_down, live_copy_killed, whole_stack_restarted):
+        drill(flight)

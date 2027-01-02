@@ -42,6 +42,22 @@ def post(path: str, body: dict) -> dict:
     return json.loads(text)
 
 
+def tomorrows_flight() -> str:
+    tomorrow = date.today() + timedelta(days=1)
+    return get(f"/flights?origin=BLR&destination=GOI&date={tomorrow}")[0]["flight_id"]
+
+
+def free_seats(flight_id: str) -> list[str]:
+    seats = get(f"/flights/{flight_id}/seats")["seats"]
+    return [seat["seat_no"] for seat in seats if seat["status"] == "free"]
+
+
+def open_stream(flight_id: str):
+    stream = urllib.request.urlopen(f"{BASE}/live/flights/{flight_id}", timeout=30)
+    stream.readline()  # its first line is sent once the server is watching the flight
+    return stream
+
+
 def next_seat_change(stream) -> dict:
     for line in stream:
         if line.startswith(b"data: "):
@@ -68,15 +84,11 @@ def main() -> None:
     assert status == 200 and '<div id="root">' in page, f"web app: {status} {page[:200]}"
     print("ok: the web app is served at /")
 
-    tomorrow = date.today() + timedelta(days=1)
-    flights = get(f"/flights?origin=BLR&destination=GOI&date={tomorrow}")
-    flight_id = flights[0]["flight_id"]
-    seats = get(f"/flights/{flight_id}/seats")["seats"]
-    watched, confirmed, declined = [s["seat_no"] for s in seats if s["status"] == "free"][:3]
-    print(f"ok: {len(flights)} flights, seat map of {flight_id}")
+    flight_id = tomorrows_flight()
+    watched, confirmed, declined = free_seats(flight_id)[:3]
+    print(f"ok: flight search, and the seat map of {flight_id}")
 
-    url = f"{BASE}/live/flights/{flight_id}"
-    streams = [urllib.request.urlopen(url, timeout=30) for _ in range(STREAMS)]
+    streams = [open_stream(flight_id) for _ in range(STREAMS)]
     hold = post("/holds", {"flight_id": flight_id, "seats": [watched]})
     with ThreadPoolExecutor(STREAMS) as pool:
         changes = list(pool.map(next_seat_change, streams))
