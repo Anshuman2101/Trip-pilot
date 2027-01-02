@@ -26,7 +26,7 @@ uvicorn trippilot_monolith.main:create_app --factory --port 8000
 
 Local mode keeps everything in one process with SQLite. Its numbers show the code works under contention, but SQLite allows one writer at a time, so **don't put local-mode latency on the resume**.
 
-**Full mode** (after Step 4): `docker compose up`, see guide 01. Use these numbers for the resume.
+**Full mode:** `docker compose down -v`, then `docker compose up --build --wait` from the repository root ([guide 01](01-run-full-stack.md)). Use these numbers for the resume.
 
 ## 3. Run the flash sale
 

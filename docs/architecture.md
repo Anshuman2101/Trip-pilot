@@ -264,7 +264,7 @@ Key rules this flow guarantees:
 ## Deployment and observability
 
 - **Local mode:** every service in one process, no Docker (see below).
-- **Full mode:** each service in its own container with Kafka, Redis and PostgreSQL (Docker Compose).
+- **Full mode:** each service in its own container with Kafka, Redis and PostgreSQL, behind nginx as the single address (`docker compose up`, [ADR-0013](decisions/0013-containers-one-dockerfile-compose-nginx.md)).
 - **CI:** GitHub Actions runs lint and tests on every push, plus integration tests against real infrastructure, and the agent's exam against a real model on demand.
 - **Phase 2:** OpenTelemetry traces one booking across all services; metrics in Prometheus and Grafana.
 - **Phase 3:** Kubernetes with Helm, deployed by ArgoCD (GitOps), infrastructure on Azure via Terraform.
@@ -318,4 +318,5 @@ Kafka topics, keyed by `booking_id`:
 | Agent exam: 20 scenarios against a real model, graded in code, on demand in CI ([ADR-0010](decisions/0010-agent-exam-graded-in-code-gated-on-safety.md)); Ollama comparison guide | Done |
 | Repository split into `backend/` and `frontend/`; the backend serves the web app ([ADR-0011](decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md)) | Done |
 | Web app (React): search, live seat map, checkout, live booking outcome, agent chat with streamed steps; live updates over SSE with broadcast listeners ([ADR-0012](decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md)) | Done |
-| Docker Compose (Step 4b) | Next |
+| Full mode in containers (Docker Compose, nginx), with a smoke test, flash sale and failure drills in CI ([ADR-0013](decisions/0013-containers-one-dockerfile-compose-nginx.md)) | Done |
+| k6 numbers on the full stack, demo | Next |

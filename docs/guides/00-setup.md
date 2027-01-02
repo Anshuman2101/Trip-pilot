@@ -100,8 +100,8 @@ Restart the backend (step 5) and open http://127.0.0.1:8000/: it serves the web 
 
 | Guide | Available after |
 |---|---|
-| 01: Run the full stack with Docker Compose | Step 4 |
+| 01: [Run the full stack with Docker Compose](01-run-full-stack.md) | Step 4 (ready) |
 | 02: [Run integration tests against real Kafka/Redis/Postgres](02-integration-tests.md) | Step 2 (ready) |
 | 03: Use a local LLM with Ollama and run the agent evals | Step 3 |
-| 04: [Load test with k6 and record the numbers](04-load-test.md) | Step 2 (ready; full-mode numbers after Step 4) |
+| 04: [Load test with k6 and record the numbers](04-load-test.md) | Step 2 (ready; full mode: start the stack with guide 01) |
 | 05: Record the demo | Step 4 |

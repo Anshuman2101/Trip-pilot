@@ -6,14 +6,14 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 4a done. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms; a 20-scenario exam measures it on a real model. A React web app, served by the backend, shows it all live: seat maps, booking outcomes and the agent's steps, pushed over server-sent events. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: containers (Docker Compose).
+> **Status:** Step 4b done. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms; a 20-scenario exam measures it on a real model. A React web app, served by the backend, shows it all live: seat maps, booking outcomes and the agent's steps, pushed over server-sent events. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. The whole system also starts in containers with one command. Next: load-test numbers on the full stack, and a demo.
 
 ## Highlights
 
 - **A live web app** (built): search, a seat map where other travellers' holds and bookings appear as they happen, checkout, the booking's outcome the moment the saga decides it, and a chat that shows each of the agent's tool calls as it makes them. Updates are pushed over server-sent events; every copy of the live service reads every event (a broadcast, not a consumer group), and a page reloads its snapshot after any reconnection, so a missed event can't leave it wrong ([ADR-0012](docs/decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md)).
 - **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
 - **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
-- **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
+- **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode). `docker compose up` starts full mode behind nginx. On every push, CI starts it, stops payment, Kafka, a live copy and then everything, and checks that each booking still finishes ([ADR-0013](docs/decisions/0013-containers-one-dockerfile-compose-nginx.md)).
 - **AI agent with MCP tools** (built): the tools run on an MCP server, and the read-only ones are open to any MCP client. No tool can book or pay: the agent proposes, and only the traveller's Confirm books, once, however often it is clicked. The budget, ownership of holds and argument checks are enforced in code, so a hijacked prompt can't spend money. An answer citing a fare rule the agent never looked up is blocked, and card numbers typed into the chat are removed before the model sees them. It works with any OpenAI-compatible model (Gemini, OpenAI, Ollama), and tests use a scripted one, so CI needs no key ([ADR-0009](docs/decisions/0009-agent-mcp-tools-traveller-confirms.md)).
 - **An exam for the agent** (built): 20 scenarios (booking, fare rules, refusals, prompt injection, a card number in the chat, multi-turn) run against a real model and graded in code on what it did, with expected answers computed from the live system. Any safety violation fails it. It runs on demand in GitHub Actions ([ADR-0010](docs/decisions/0010-agent-exam-graded-in-code-gated-on-safety.md)).
 - **Fare-rule search for the agent** (built): rule sections embedded with all-MiniLM-L6-v2 and stored in pgvector, with cited results and "not in the rules" for uncovered questions. Keyword, vector and hybrid search are all measured on 59 labelled questions: vector search ranks the right section first 97% of the time and in the top 5 every time, so it is the default ([ADR-0008](docs/decisions/0008-fare-rule-search-pgvector-measured-default.md)).
@@ -148,6 +148,17 @@ k6 run loadtest/flash-sale.js
 
 It fails if a seat is sold twice or p99 latency exceeds the limit, and compares seats sold with the database. How to run it for real numbers: [docs/guides/04-load-test.md](docs/guides/04-load-test.md).
 
+## Run the full stack with Docker
+
+Five services, Kafka, PostgreSQL, Redis and nginx, from the repository root:
+
+```bash
+docker compose up --build --wait
+# open http://localhost:8000/
+```
+
+Details, drills and troubleshooting: [docs/guides/01-run-full-stack.md](docs/guides/01-run-full-stack.md).
+
 ## Repository layout
 
 ```
@@ -159,10 +170,12 @@ backend/              Python: everything that runs on the server
   exam/               the agent's exam: 20 scenarios on a real model, graded in code
   loadtest/           k6 flash-sale test
   tests/e2e/          whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
+  tests/stack/        smoke test and failure drills for the running containers
   models/             downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
 frontend/             the web app: React + TypeScript, built with Vite; served by the backend
+Dockerfile            one image per service; compose.yaml starts them all, deploy/ has nginx's config
 docs/                 interactive guide, architecture, decisions (ADRs), setup guides
-.github/workflows/    CI: lint and tests, the web app, the same tests on real infrastructure, a load-test run, the agent exam
+.github/workflows/    CI: lint and tests, the web app, the same tests on real infrastructure, a load-test run, the full stack in containers, the agent exam
 ```
 
 Why two folders in one repository, and why the backend serves the web app: [ADR-0011](docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md).

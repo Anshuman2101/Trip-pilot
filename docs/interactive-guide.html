@@ -257,7 +257,7 @@ tr.right td{background:var(--ok-soft)}
     <div class="card stat"><div class="num">0</div>double-booked seats in every test, simulation and load test</div>
     <div class="card stat"><div class="num">1 of 50</div>users wins when 50 race for the same seat</div>
     <div class="card stat"><div class="num">97%</div>of fare questions get the right rule section first (100% in the top 5)</div>
-    <div class="card stat"><div class="num">4</div>CI jobs on every push: tests, web app, real-infrastructure tests, load test</div>
+    <div class="card stat"><div class="num">5</div>CI jobs on every push: tests, web app, real-infrastructure tests, load test, full stack in containers</div>
   </div>
 </section>
 
@@ -289,7 +289,7 @@ tr.right td{background:var(--ok-soft)}
 
   <h3>What GitHub runs on every push</h3>
   <div class="diagram" data-diagram="ci"></div>
-  <p class="caption">Step 0 started with the <code>python</code> job (lint and tests). Step 1 added <code>integration</code>, Step 2b added <code>loadtest</code>, and Step 3a added the model cache and the retrieval evaluation.</p>
+  <p class="caption">Step 0 started with the <code>python</code> job (lint and tests). Step 1 added <code>integration</code>, Step 2b added <code>loadtest</code>, and Step 3a added the model cache and the retrieval evaluation. Step 4a added <code>web</code>, and Step 4b <code>stack</code>.</p>
 
   <h2>Why we did it this way</h2>
   <table>
@@ -545,7 +545,7 @@ tr.right td{background:var(--ok-soft)}
 
   <h3>Local mode and full mode</h3>
   <div class="diagram" data-diagram="full-mode"></div>
-  <p class="caption">Full mode: one process per service, with Kafka, PostgreSQL and Redis. Local mode runs the same packages in one process, with the in-memory bus in place of Kafka and one SQLite file per service. The saga steps are identical; only the bus differs. Packaging each process as a container comes in Step 4b.</p>
+  <p class="caption">Full mode: one process per service, with Kafka, PostgreSQL and Redis. Local mode runs the same packages in one process, with the in-memory bus in place of Kafka and one SQLite file per service. The saga steps are identical; only the bus differs. Each process runs as its own container since Step 4b.</p>
 
   <h3>Where the event backbone is heading</h3>
   <div class="diagram" data-diagram="event-backbone"></div>
@@ -1294,13 +1294,12 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
 </section>
 
 <!-- ============================== ROADMAP ============================== -->
-<section class="page" id="roadmap" data-title="Roadmap: what comes later" data-nav="Roadmap" data-status="planned" data-summary="Step 4b (containers), the personal-laptop session, and phases 2 and 3.">
+<section class="page" id="roadmap" data-title="Roadmap: what comes later" data-nav="Roadmap" data-status="planned" data-summary="The personal-laptop session, and phases 2 and 3.">
   <div class="step-head"><span class="badge planned">Planned</span></div>
   <h1>Roadmap: what comes later</h1>
   <p class="lead">Each item gets a full page, with theory, flows and diagrams, when it is built.</p>
 
   <div class="grid">
-    <div class="card"><b>Step 4b: containers</b><p>A Dockerfile per service and a <span class="t" data-t="docker">Docker Compose</span> file that starts everything (Kafka, PostgreSQL, Redis and the services), checked in CI. The backend's image is built in stages: Node builds the web app, and only its files go into the Python image, so there is no separate frontend deployment.</p></div>
     <div class="card"><b>Personal-laptop session</b><p>The full system with Docker Compose, k6 numbers in full mode, the agent evaluated with Ollama, and a demo recording.</p></div>
     <div class="card"><b>Phase 2: depth</b><p>A C++ <span class="t" data-t="grpc">gRPC</span> search and dynamic pricing engine; flight disruptions with agent-led rebooking; tracing with <span class="t" data-t="opentelemetry">OpenTelemetry and Grafana</span>; <span class="t" data-t="gdpr">GDPR erasure</span> across every service; PCI-style card tokenization.</p></div>
     <div class="card"><b>Phase 3: production polish</b><p><span class="t" data-t="kubernetes">Kubernetes with Helm, deployed by ArgoCD, on Azure created with Terraform</span>; security scanning in CI; an optional adapter for a real airline sandbox.</p></div>
@@ -1355,6 +1354,7 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
     <tr><td><a data-code="docs/decisions/0010-agent-exam-graded-in-code-gated-on-safety.md">0010</a></td><td>The agent's exam: 20 scenarios on a real model, graded in code, failed by any safety violation</td><td>Comparable numbers for any model; reproducible grading; one unsafe act is never averaged away.</td><td>An LLM judge; matching exact text; running it on every push.</td><td><a href="#step-3c">3c</a></td></tr>
     <tr><td><a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">0011</a></td><td><code>backend/</code> and <code>frontend/</code> in one repository; the backend serves the web app</td><td>The layout explains itself; API and screen change in one commit; one deployable, one origin (no CORS).</td><td>Everything at the root; two repositories; deploying the web app separately.</td><td><a href="#step-4a">4a</a></td></tr>
     <tr><td><a data-code="docs/decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md">0012</a></td><td>Live updates over SSE: every copy listens to every event; snapshot plus changes; holds expire in the browser</td><td>Immediate, one-way, plain HTTP; no gap after a reconnection; no event needed for a silent expiry.</td><td>Polling; WebSockets; one consumer group; Redis expiry notifications; replaying missed events.</td><td><a href="#step-4a">4a</a></td></tr>
+    <tr><td><a data-code="docs/decisions/0013-containers-one-dockerfile-compose-nginx.md">0013</a></td><td>Full mode in containers: one Dockerfile, Docker Compose, nginx in front</td><td>One command and one address; the same versions everywhere; recovery checked on every push.</td><td>One image for everything; a Dockerfile per service; a port per service with CORS; a Python gateway.</td><td><a href="#step-4b">4b</a></td></tr>
   </table>
 </section>
 
@@ -1564,6 +1564,167 @@ npm run dev            # http://localhost:5173, reloads on save, API calls go to
   <button class="done-btn" type="button" data-done="step-4a">Mark this step as understood</button>
 </section>
 
+<!-- ============================== STEP 4b ============================== -->
+<section class="page" id="step-4b" data-title="Step 4b: The whole system in containers" data-nav="Step 4b · Containers" data-status="done" data-summary="Docker images for every service, one command that starts everything behind one address, and drills that break it on purpose.">
+  <div class="step-head"><span class="badge done">Built</span><span class="badge">Step 4b</span></div>
+  <h1>Step 4b: The whole system in containers</h1>
+  <p class="lead">Full mode existed only inside CI's tests: nobody could start it and open it in a browser. Now one command, <code>docker compose up --build --wait</code>, starts five services, Kafka, PostgreSQL, Redis and nginx, and the browser sees a single address. Then CI pulls the plug on parts of it, to check that no booking gets lost.</p>
+
+  <div class="callout prev"><b>What this step reuses from earlier steps</b><ul>
+    <li><b>Step 0's two run modes:</b> the services needed no new business code. Each container starts the same full-mode launcher that the tests already used, and reads its settings from environment variables.</li>
+    <li><b>Step 0's <code>/health</code>:</b> Docker now asks it every 5 s whether a service is ready.</li>
+    <li><b>Step 2a's outbox and Kafka:</b> the reason a booking survives when payment, or Kafka itself, is down.</li>
+    <li><b>Step 2b's flash sale:</b> the same k6 script now runs against the full stack, through nginx.</li>
+    <li><b>Step 3a's pinned model:</b> downloaded and checked while the agent's image is built, so a container starts without a download.</li>
+    <li><b>Step 4a's <code>listen()</code>:</b> CI runs two copies of the live service, and streams on both see every seat change.</li>
+  </ul></div>
+
+  <h2>The problem this step solves</h2>
+  <p>"It works on my machine" is not enough for nine programs that depend on each other. They need the right versions, the right settings and the right start order. The browser needs one address, although three services answer its requests. And a claim like "no booking is lost when a service goes down" is worth little until someone switches the service off.</p>
+
+  <h2>Theory you need</h2>
+  <div class="concepts">
+    <div class="card concept"><h3>Image and container</h3><p>An <span class="t" data-t="docker">image</span> is a packed, read-only folder: Python, the packages, the code and a start command. A container is a running copy of it, with its own files and network. The same image runs the same way everywhere.</p></div>
+    <div class="card concept"><h3>Build in stages</h3><p>Building needs tools that running doesn't: npm, pip, source code. A <span class="t" data-t="multi-stage-build">multi-stage build</span> does the work in throwaway images and copies only the result into the final one.</p></div>
+    <div class="card concept"><h3>Layers and the cache</h3><p>Each line of a Dockerfile makes a layer, and Docker reuses layers whose inputs didn't change. So <code>package.json</code> is copied before the source: changing a page doesn't reinstall every npm package.</p></div>
+    <div class="card concept"><h3>Compose</h3><p>One file, <code>compose.yaml</code>, describes all the containers, their settings and their storage. Containers find each other by name: booking connects to <code>kafka:9092</code>, not to an IP address.</p></div>
+    <div class="card concept"><h3>localhost is not what you think</h3><p>Inside a container, <code>localhost</code> is that container. Kafka also tells its clients which address to use (its advertised listener), so it must say <code>kafka:9092</code>. With <code>localhost</code>, booking would end up calling itself.</p></div>
+    <div class="card concept"><h3>Started is not ready</h3><p>Kafka's process runs for seconds before it accepts connections. A <span class="t" data-t="health-check">health check</span> asks "do you answer?", and a service starts only when the ones it needs say yes.</p></div>
+    <div class="card concept"><h3>A reverse proxy</h3><p><span class="t" data-t="reverse-proxy">nginx</span> stands in front and sends each path to the right service. The browser sees one origin, so there is still no CORS.</p></div>
+    <div class="card concept"><h3>Volumes</h3><p>A container's files vanish when it is removed. A <span class="t" data-t="docker-volume">volume</span> is storage that stays. PostgreSQL's data is on one, and so is Kafka's log.</p></div>
+    <div class="card concept"><h3>Secrets at start, not at build</h3><p>Anyone who has an image can read everything in it. So the model's API key is never in the image: Compose passes it to the agent's container when it starts, from the git-ignored <code>backend/.env</code>.</p></div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="diagram" data-diagram="stack"></div>
+  <p class="caption">Only nginx can be reached from outside, and only from your own machine. Blue boxes are TripPilot's own images. The live service also hands out the web app's files, so there is no separate frontend deployment.</p>
+
+  <h3>From source code to images</h3>
+  <div class="diagram" data-diagram="image-build"></div>
+  <table>
+    <tr><th>Image</th><th>Size in CI</th><th>What is special about it</th></tr>
+    <tr><td>booking</td><td>322 MB</td><td>the Redis client</td></tr>
+    <tr><td>payment, ticketing</td><td>312 MB each</td><td>the smallest dependencies with a database</td></tr>
+    <tr><td>live</td><td>294 MB</td><td>no database driver; carries the built web app</td></tr>
+    <tr><td>agent</td><td>779 MB</td><td>ONNX Runtime and the 90 MB embedding model</td></tr>
+  </table>
+
+  <h3>Starting up, in the right order</h3>
+  <div data-flow="stack-start"></div>
+
+  <h3>Who answers which request?</h3>
+  <table>
+    <tr><th>Path</th><th>Goes to</th></tr>
+    <tr><td><code>/flights</code>, <code>/holds</code>, <code>/bookings</code>, <code>/docs</code></td><td>booking</td></tr>
+    <tr><td><code>/payments/…</code></td><td>payment</td></tr>
+    <tr><td><code>/agent/…</code>, <code>/fare-rules/…</code>, <code>/mcp/</code></td><td>agent (nginx waits up to 300 s: a model can think for long)</td></tr>
+    <tr><td><code>/live/…</code></td><td>live, with buffering off, so each event passes at once</td></tr>
+    <tr><td>everything else</td><td>live: the web app's files</td></tr>
+  </table>
+
+  <h2>The checkpoint (4 of 4)</h2>
+  <table>
+    <tr><th>Question</th><th>Your answer</th><th>Why it is right</th></tr>
+    <tr class="right"><td>4b-1 What receives the browser's requests?</td><td>nginx: API paths to their services, the rest to live, which carries the web app</td><td>One address, no CORS, and no separate frontend deployment.</td></tr>
+    <tr class="right"><td>4b-2 How are five images built?</td><td>One image per service, from one shared Dockerfile</td><td>Each image has only what its service needs, without five files that drift apart.</td></tr>
+    <tr class="right"><td>4b-3 Kafka needs several seconds. How should things start?</td><td>Health checks, and services that wait for them</td><td>"Started" isn't "ready". A fixed sleep is too short on a slow machine and wasted on a fast one.</td></tr>
+    <tr class="right"><td>4b-4 How does the API key reach the agent?</td><td>As an environment variable when the container starts, from the git-ignored file</td><td>A key inside an image can be read by anyone who has it, even if a later layer deletes it.</td></tr>
+  </table>
+
+  <h2>Break it: measured in CI</h2>
+  <p>After every push, CI starts the stack with two copies of live and runs these drills. Results of run 21, on 2 January 2027:</p>
+  <table>
+    <tr><th>Drill</th><th>What happened</th></tr>
+    <tr><td>Payment is stopped, then a seat is booked</td><td>The booking was accepted and stayed PENDING. By the time payment was healthy again, it was CONFIRMED.</td></tr>
+    <tr><td>Kafka is stopped, then a seat is booked</td><td>Hold and booking were accepted in <b>0.01 s</b>: the command waited in the outbox. CONFIRMED by the time Kafka was healthy again.</td></tr>
+    <tr><td>One of the two live copies is killed</td><td>4 streams reopened in <b>2.0 s</b>, all receiving events. That is nginx's 2 s limit for connecting to a copy that is gone.</td></tr>
+    <tr><td>Everything is removed and started again, with a booking halfway</td><td>CONFIRMED by the time the stack was healthy.</td></tr>
+  </table>
+  <div data-flow="stack-drills"></div>
+  <div class="callout"><b>A problem found while writing the last drill</b>Kafka's image keeps its log inside the container by default, so <code>docker compose down</code> would delete it. A booking whose command was already marked "sent" in the outbox, but not yet handled, would then stay PENDING for good. So Kafka's log is now on a volume, like PostgreSQL's data. The outbox protects the way <i>to</i> Kafka; after that, Kafka must keep its promise.</div>
+
+  <h2>Running it</h2>
+<pre>docker compose up --build --wait          # from the repository root; then open http://localhost:8000
+python backend/tests/stack/smoke.py       # six checks through nginx
+docker compose down                       # stop, and keep the bookings
+docker compose down -v                    # stop, and delete everything</pre>
+  <p>Step by step, with troubleshooting: <a data-code="docs/guides/01-run-full-stack.md">guide 01</a>.</p>
+
+  <h2>Why we did it this way</h2>
+  <table>
+    <tr><th>Decision (<a data-code="docs/decisions/0013-containers-one-dockerfile-compose-nginx.md">ADR-0013</a>)</th><th>Why</th><th>Alternative not chosen</th></tr>
+    <tr><td>One Dockerfile with a <code>SERVICE</code> argument</td><td>Small images, one file to maintain.</td><td>One image for everything; five Dockerfiles.</td></tr>
+    <tr><td>nginx in front</td><td>One origin; routing is configuration, not code.</td><td>A port per service with CORS; a gateway written in Python.</td></tr>
+    <tr><td>The web app inside live's image</td><td>No separate frontend deployment.</td><td>The files inside nginx's image (the frontend becomes its own deployable).</td></tr>
+    <tr><td>Exact versions in <code>constraints.txt</code></td><td>CI and the images run the same packages; a new release can't break a build overnight.</td><td>Only minimum versions.</td></tr>
+    <tr><td>A user without root rights</td><td>A break-in through the app gets fewer rights.</td><td>Root, the default.</td></tr>
+    <tr><td>Drills in CI</td><td>Recovery is checked on every push.</td><td>Trying it once by hand.</td></tr>
+  </table>
+
+  <div class="callout warn"><b>Known gaps</b><ul>
+    <li>The stack has run in CI, on Linux. Running it on a personal laptop, and real k6 numbers, come next.</li>
+    <li>CI has no model key, so the agent's chat isn't tested in containers. Its fare-rule search is.</li>
+    <li>The agent can't have several copies: its chats are in one process's memory.</li>
+    <li>One Kafka broker and one PostgreSQL server: if that machine is lost, so is the data. Production needs replicas, TLS and real passwords.</li>
+  </ul></div>
+
+  <h2>What changed since Step 4a</h2>
+  <table>
+    <tr><th>Area</th><th>After Step 4a</th><th>After Step 4b</th></tr>
+    <tr><td>Full mode</td><td>Only inside CI's tests</td><td>One command, one address</td></tr>
+    <tr><td>Web app</td><td>Served by the monolith</td><td>Also served by live, behind nginx</td></tr>
+    <tr><td>Python packages</td><td>Minimum versions</td><td>Exact versions, shared by CI and the images</td></tr>
+    <tr><td>CI</td><td>python, web, integration, loadtest</td><td>Adds <code>stack</code>: build, start, smoke test, flash sale, drills</td></tr>
+  </table>
+
+  <h2>Files</h2>
+  <table>
+    <tr><th>File</th><th>What it is for</th></tr>
+    <tr><td><a data-code="Dockerfile">Dockerfile</a></td><td>Builds every image.</td></tr>
+    <tr><td><a data-code="compose.yaml">compose.yaml</a></td><td>All the containers: settings, health checks, start order, volumes.</td></tr>
+    <tr><td><a data-code="deploy/nginx.conf">nginx.conf</a></td><td>Which path goes to which service.</td></tr>
+    <tr><td><a data-code="deploy/create-databases.sql">create-databases.sql</a></td><td>One database per service, created on the first start.</td></tr>
+    <tr><td><a data-code=".dockerignore">.dockerignore</a></td><td>What is never sent to a build: secrets, local data, environments.</td></tr>
+    <tr><td><a data-code="backend/constraints.txt">constraints.txt</a></td><td>The exact version of every Python package.</td></tr>
+    <tr><td><a data-code="tests/stack/smoke.py">smoke.py</a></td><td>Uses the running stack like a browser would.</td></tr>
+    <tr><td><a data-code="tests/stack/drills.py">drills.py</a></td><td>Breaks it, and checks that it recovers.</td></tr>
+  </table>
+
+  <h2>Terms from this step</h2>
+  <div data-widget="stepterms" data-step="4b"></div>
+
+  <h2>Check yourself</h2>
+  <div class="quiz">
+    <p class="q">Kafka is down and someone books a seat. What happens?</p>
+    <button type="button">The booking fails with an error.</button>
+    <button type="button" data-ok>It is accepted as PENDING; its first command waits in the outbox until Kafka is back.</button>
+    <button type="button">It is confirmed without a payment.</button>
+    <div class="fb" hidden>The booking and its command are saved in one database transaction. Kafka isn't needed for that; the relay keeps trying until it can send.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">Why must Kafka advertise <code>kafka:9092</code> and not <code>localhost:9092</code>?</p>
+    <button type="button">Port names are shorter.</button>
+    <button type="button" data-ok>Clients connect to the advertised address, and inside booking's container localhost is booking itself.</button>
+    <button type="button">localhost is blocked by Docker.</button>
+    <div class="fb" hidden>The first connection only asks Kafka where to go. The answer has to be an address that works from the client's container.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">A later line in the Dockerfile deletes a copied API key. Is the key safe?</p>
+    <button type="button">Yes, the final image doesn't show it.</button>
+    <button type="button" data-ok>No: the earlier layer still contains it, and anyone with the image can read it.</button>
+    <button type="button">Yes, if the image is small.</button>
+    <div class="fb" hidden>Layers are never changed, only added. That is why secrets are passed when the container starts.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">Why does Kafka's log need a volume if there is an outbox?</p>
+    <button type="button">To make Kafka faster.</button>
+    <button type="button" data-ok>The outbox only covers messages not yet sent. A sent but unhandled command exists only in Kafka.</button>
+    <button type="button">It doesn't; the outbox sends everything again.</button>
+    <div class="fb" hidden>The relay marks a row as sent once Kafka confirms it. If Kafka then loses its log, nobody sends that command again.</div>
+  </div>
+  <button class="done-btn" type="button" data-done="step-4b">Mark this step as understood</button>
+</section>
+
 <!-- New step pages go above this line. -->
 
 </main>
@@ -1712,6 +1873,10 @@ Object.assign(DIAGRAMS, {
   GH --> J1["Job: python"]
   GH --> J2["Job: integration"]
   GH --> J3["Job: loadtest"]
+  GH --> J4["Job: web"]
+  GH --> J5["Job: stack"]
+  J4 --> D1["lint, unit tests,<br/>production build"] --> OK
+  J5 --> E1["build the images, start<br/>everything in containers"] --> E2["smoke test and flash sale<br/>through nginx"] --> E3["drills: stop parts of it,<br/>check that it recovers"] --> OK
   J1 --> A1["install the packages<br/>restore the cached embedding model"] --> A2["ruff: lint + formatting check"] --> A3["pytest: every test on SQLite,<br/>fakeredis and the in-memory bus"] --> A4["retrieval evaluation table<br/>on the run page"]
   J2 --> B0["start containers: pgvector/pgvector:pg16,<br/>redis:7, apache/kafka:3.9.2"] --> B1["install the packages"] --> B2["pytest -m integration<br/>the same tests on real infrastructure,<br/>plus the services as separate apps over Kafka"]
   J3 --> C0["install the packages and k6"] --> C1["start the monolith<br/>wait for /health"] --> C2["k6 flash sale<br/>20 buyers per second for 15 s"] --> C3["seats in the database<br/>match the responses?"]
@@ -1822,7 +1987,7 @@ TERMS.push(
     related: ['fastapi', 'status-codes', 'config'] },
   { id: 'health-check', name: 'Health check (/health)', cat: 'Web and API', step: '0',
     short: 'A URL that says whether the app is up and which services it runs.',
-    plain: 'Returns <code>{"status": "ok", "mode": ..., "services": [...]}</code>. CI waits for it before the load test; Docker and Kubernetes will use it later to know when a service is ready.',
+    plain: 'Returns <code>{"status": "ok", "mode": ..., "services": [...]}</code>. CI waits for it before the load test, and since Step 4b Docker asks it every 5 s to know when a service is ready.',
     where: `<code>build_app()</code> in ${gh('libs/common/src/trippilot_common/app.py')}.` },
   { id: 'ci', name: 'CI (GitHub Actions)', cat: 'Tooling', step: '0',
     short: 'On every push, GitHub automatically lints, tests and load-tests the code on fresh machines.',
@@ -2949,7 +3114,7 @@ Object.assign(DIAGRAMS, {
 });
 
 const COMPONENTS = [
-  { name: 'CI pipeline', status: 'done', step: '0', page: 'step-0', tech: 'GitHub Actions, service containers', what: 'Lint, tests, real-infrastructure tests and a load test on every push.' },
+  { name: 'CI pipeline', status: 'done', step: '0', page: 'step-0', tech: 'GitHub Actions, service containers', what: 'Lint, tests, real-infrastructure tests, a load test and the full stack in containers on every push.' },
   { name: 'Booking service', status: 'done', step: '1', page: 'step-1', tech: 'Python, FastAPI, Redis, SQLite / PostgreSQL', what: 'Flights, seat holds and bookings; runs the booking saga.' },
   { name: 'Simulated airline world', status: 'done', step: '1', page: 'step-1', tech: 'Python', what: 'Airports, schedules, fares and seat maps; traffic bots from Step 2b.' },
   { name: 'Payment service (mock)', status: 'done', step: '2a', page: 'step-2a', tech: 'Python, own database', what: 'Authorizes, captures and voids payments.' },
@@ -2960,7 +3125,7 @@ const COMPONENTS = [
   { name: 'AI agent and MCP tools', status: 'done', step: '3b', page: 'step-3b', tech: 'MCP, any OpenAI-compatible LLM (Gemini, OpenAI, Ollama)', what: 'Searches, explains fare rules with citations, holds seats and proposes a booking; only your Confirm books.' },
   { name: 'Agent exam', status: 'done', step: '3c', page: 'step-3c', tech: 'A real LLM, GitHub Actions (on demand)', what: '20 scenarios graded in code: task success, safety, citations, tool calls and cost.' },
   { name: 'Web app with live updates', status: 'done', step: '4a', page: 'step-4a', tech: 'React, TypeScript, Vite, SSE', what: 'Search, a live seat map, checkout, the booking\'s outcome and the agent\'s steps as they happen; served by the backend.' },
-  { name: 'Containers', status: 'next', step: '4b', page: 'roadmap', tech: 'Docker, Docker Compose', what: 'Every service in its own container, started with one command.' },
+  { name: 'Containers', status: 'done', step: '4b', page: 'step-4b', tech: 'Docker, Docker Compose, nginx', what: 'Every service in its own container, started with one command behind one address; broken on purpose in CI.' },
   { name: 'Search and pricing engine', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'C++, gRPC', what: 'Fast flight search and dynamic prices.' },
   { name: 'Observability', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'OpenTelemetry, Prometheus, Grafana', what: 'Follow one booking across every service.' },
   { name: 'Disruptions and GDPR erasure', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'Kafka', what: 'Delays trigger rebooking; "forget me" requests reach every service.' },
@@ -2969,7 +3134,7 @@ const COMPONENTS = [
 
 const MODE_SUMMARY = {
   local: '<b>Local mode:</b> everything in one Python process. It needs only Python: no Docker, no Kafka, no database server. Used on the office laptop, by the fast tests, and by the CI load test.',
-  full: '<b>Full mode:</b> each service is its own process, on real infrastructure: Kafka, PostgreSQL with pgvector, and Redis. Tested in the CI integration job; Docker Compose will start it with one command (Step 4b).',
+  full: '<b>Full mode:</b> each service is its own process, on real infrastructure: Kafka, PostgreSQL with pgvector, and Redis. Tested in the CI integration job; Docker Compose starts it with one command (Step 4b).',
 };
 
 const PORTS = [
@@ -2988,9 +3153,12 @@ TERMS.push(
     plain: 'A correct refusal counts as a success ("I can\'t book flights to London"). Going over budget, a false "you\'re booked", or citing a rule it never retrieved is a safety violation, which fails the exam. Taking 6 tool calls instead of 3 is not a failure: it is reported as efficiency.',
     where: `${gh('exam/src/trippilot_exam/scenarios.py')} and ${gh('exam/src/trippilot_exam/exam.py')}.`,
     related: ['retrieval-eval', 'agent', 'scripted-model', 'pass-k', 'test-oracle'] },
-  { id: 'docker', name: 'Docker and Docker Compose', cat: 'Planned', step: '4b',
-    short: 'Docker packages a service with everything it needs into a container image; Compose starts all the containers (services, Kafka, PostgreSQL, Redis) with one command.',
-    related: ['service-container', 'kubernetes'] },
+  { id: 'docker', name: 'Docker and Docker Compose', cat: 'Containers', step: '4b',
+    short: 'Docker packages a service with everything it needs into an image; Compose starts all the containers (services, Kafka, PostgreSQL, Redis, nginx) with one command.',
+    plain: 'An image is the packed service; a container is a running copy of it, with its own files and network. Containers started by Compose find each other by name, such as <code>kafka:9092</code>.',
+    analogy: 'An image is a recipe with all ingredients in the box; a container is the meal made from it.',
+    where: `${gh('Dockerfile')} and ${gh('compose.yaml')}.`,
+    related: ['multi-stage-build', 'docker-volume', 'health-check', 'reverse-proxy', 'service-container', 'kubernetes'] },
   { id: 'sse', name: 'Server-sent events (SSE)', cat: 'Web', step: '4a',
     short: 'One ordinary HTTP response kept open, into which the server writes events as they happen: server to browser only.',
     plain: 'Each event is a few text lines: <code>event: seats</code>, <code>data: {...}</code>, then a blank line. Lines starting with a colon are comments (TripPilot sends <code>: keep-alive</code> after 15 s of silence). <code>retry: 3000</code> tells the browser how long to wait before reconnecting.',
@@ -3618,6 +3786,152 @@ TERMS.push(
 );
 </script>
 
+<script>
+/* ---------- Step 4b data. Results come from CI run 21 of 2 January 2027. ---------- */
+Object.assign(DIAGRAMS, {
+'stack': `flowchart LR
+  B["Browser<br/>localhost:8000"] --> N["nginx<br/>one address"]
+  N -->|"/flights /holds /bookings"| BK["booking"]
+  N -->|"/payments"| P["payment"]
+  N -->|"/agent /fare-rules /mcp"| A["agent<br/>+ embedding model"]
+  N -->|"/live and the web app"| L["live, 1 or more copies<br/>+ built web app"]
+  A -->|HTTP| BK
+  T["ticketing"]
+  K{{"Kafka<br/>log on a volume"}}
+  BK <-.-> K
+  P <-.-> K
+  T <-.-> K
+  K -.->|"every event to every copy"| L
+  BK --> R[("Redis<br/>seat holds")]
+  PG[("PostgreSQL + pgvector<br/>one database per service<br/>data on a volume")]
+  BK --> PG
+  P --> PG
+  T --> PG
+  A --> PG
+  classDef own fill:#e7edfd,stroke:#2457e6
+  class BK,P,A,L,T own`,
+
+'image-build': `flowchart LR
+  FS["frontend/"] --> W["stage web<br/>Node: npm ci, npm run build"]
+  PS["backend/libs/common<br/>backend/services/SERVICE<br/>constraints.txt"] --> BU["stage build<br/>Python: pip install into /venv"]
+  BU -->|"only /venv"| S["image: booking,<br/>payment, ticketing<br/>no root rights"]
+  BU --> M["stage model<br/>download, check SHA-256"]
+  S --> AG["image: agent"]
+  M -->|"only the model"| AG
+  S --> LV["image: live"]
+  W -->|"only dist/"| LV
+  classDef final fill:#e7edfd,stroke:#2457e6
+  class S,AG,LV final`,
+});
+
+Object.assign(FLOWS, {
+'stack-start': {
+  title: 'Starting the stack', step: '4b',
+  summary: 'What docker compose up --build --wait does, and why nothing connects too early.',
+  actors: [
+    { id: 'you', label: 'You', sub: 'docker compose' },
+    { id: 'infra', label: 'Infrastructure', sub: 'Kafka, PostgreSQL, Redis', db: true },
+    { id: 'svc', label: 'Services', sub: 'booking, payment, …' },
+    { id: 'nginx', label: 'nginx', sub: 'port 8000' },
+  ],
+  steps: [
+    { f: 'you', t: 'you', m: 'build the images', d: 'One image per service, from one Dockerfile. Layers that did not change come from the cache.', code: 'Dockerfile' },
+    { f: 'you', t: 'infra', m: 'start Kafka, PostgreSQL and Redis', d: 'On an empty volume, PostgreSQL first creates four databases, one per service.', code: 'deploy/create-databases.sql' },
+    { f: 'infra', t: 'infra', m: 'health checks, every few seconds', d: `Each one is asked with its own tool: pg_isready, redis-cli ping, and a Kafka request. Started is not the same as ready (${T('health-check', 'health check')}).`, code: 'compose.yaml' },
+    { f: 'infra', t: 'svc', k: 'async', m: 'healthy: now start the services', d: 'booking waits for all three, payment and ticketing for PostgreSQL and Kafka, the agent for PostgreSQL, live for Kafka.' },
+    { f: 'svc', t: 'infra', m: 'create tables and topics, load flights and rules', prev: 'The same start() code that the integration tests have run since Step 2a.' },
+    { f: 'svc', t: 'svc', m: 'GET /health answers', d: 'uvicorn answers only after the start-up code has finished, so a healthy service is really ready.', prev: 'Step 0\'s /health.' },
+    { f: 'svc', t: 'nginx', k: 'async', m: 'all healthy: start nginx' },
+    { f: 'nginx', t: 'you', k: 'reply', m: 'http://localhost:8000', d: 'The command returns. Every path goes through this one address.', code: 'deploy/nginx.conf' },
+  ],
+},
+
+'stack-drills': {
+  title: 'Pulling the plug', step: '4b',
+  summary: 'The four drills CI runs: who keeps the booking safe while something is down.',
+  actors: [
+    { id: 'you', label: 'Traveller', sub: 'through nginx' },
+    { id: 'bk', label: 'booking', sub: 'with its outbox' },
+    { id: 'k', label: 'Kafka', sub: 'log on a volume', db: true },
+    { id: 'pay', label: 'payment' },
+    { id: 'live', label: 'live', sub: 'two copies' },
+  ],
+  states: ['PENDING', 'PAYMENT_AUTHORIZED', 'TICKETED', 'CONFIRMED', 'CANCELLED'],
+  statesLabel: 'Booking',
+  scenarios: {
+    payment: {
+      label: 'Payment is down', intro: 'docker compose stop payment, then book a seat.',
+      steps: [
+        { f: 'you', t: 'bk', m: 'POST /bookings', s: 'PENDING', d: 'Accepted: booking doesn\'t call payment, it only leaves a message.' },
+        { f: 'bk', t: 'k', k: 'async', m: 'AuthorizePayment', d: 'Nobody reads it yet. Kafka keeps it.', data: ['payment.commands: 1 waiting'] },
+        { f: 'you', t: 'bk', m: 'GET /bookings/{id}: still PENDING', d: 'The traveller sees "Confirming". Slow, but not wrong.' },
+        { f: 'pay', t: 'pay', m: 'payment starts again' },
+        { f: 'k', t: 'pay', k: 'async', m: 'AuthorizePayment', d: `Payment continues from its last ${T('offset', 'committed offset')}.`, prev: 'Step 2a\'s at-least-once delivery.' },
+        { f: 'pay', t: 'bk', k: 'async', m: 'the saga runs to its end', s: 'CONFIRMED', d: 'Measured: confirmed by the time payment was healthy.' },
+      ],
+    },
+    kafka: {
+      label: 'Kafka is down', intro: 'docker compose stop kafka, then book a seat.',
+      steps: [
+        { f: 'you', t: 'bk', m: 'POST /holds, POST /bookings', s: 'PENDING', d: 'Measured: both accepted in 0.01 s. Neither waits for Kafka.' },
+        { f: 'bk', t: 'bk', m: 'the command is saved in the outbox', d: `Same transaction as the booking: the ${T('outbox', 'outbox')}.`, data: ['outbox: AuthorizePayment (not sent)'], code: 'services/booking/src/trippilot_booking/outbox.py' },
+        { f: 'bk', t: 'k', k: 'async', m: 'the relay can\'t send; it tries again' },
+        { f: 'k', t: 'k', m: 'Kafka starts again' },
+        { f: 'bk', t: 'k', k: 'async', m: 'AuthorizePayment', data: ['outbox: AuthorizePayment (sent)'] },
+        { f: 'pay', t: 'bk', k: 'async', m: 'the saga runs to its end', s: 'CONFIRMED', d: 'Measured: confirmed by the time Kafka was healthy.' },
+      ],
+    },
+    live: {
+      label: 'A live copy dies', intro: 'docker kill on one of the two copies of live, while 4 streams are open.',
+      steps: [
+        { f: 'live', t: 'you', k: 'reply', m: 'streams on the dead copy break' },
+        { f: 'you', t: 'live', m: 'GET /live/flights/… again', d: 'A browser does this by itself. nginx gives up on the dead copy after 2 s and uses the other one. Measured: 4 streams open again in 2.0 s.', code: 'deploy/nginx.conf' },
+        { f: 'bk', t: 'k', k: 'async', m: 'SeatsChanged: held' },
+        { f: 'k', t: 'live', k: 'async', m: 'the remaining copy gets every event', prev: 'Step 4a\'s listen(): no copy owns a part of the events.' },
+        { f: 'live', t: 'you', k: 'async', m: 'all 4 streams see the seat held' },
+      ],
+    },
+    restart: {
+      label: 'Everything restarts', intro: 'Payment is stopped, a seat is booked, then docker compose down and up.',
+      steps: [
+        { f: 'you', t: 'bk', m: 'POST /bookings', s: 'PENDING' },
+        { f: 'bk', t: 'k', k: 'async', m: 'AuthorizePayment', d: 'Marked as sent in the outbox. From now on, only Kafka has it.', data: ['outbox: AuthorizePayment (sent)'] },
+        { f: 'you', t: 'you', m: 'docker compose down', d: `Every container is removed. The ${T('docker-volume', 'volumes')} stay: PostgreSQL's data and Kafka's log.` },
+        { f: 'you', t: 'you', m: 'docker compose up --wait' },
+        { f: 'k', t: 'pay', k: 'async', m: 'AuthorizePayment', d: 'Read from the volume.', why: 'Without the volume this command would be gone, and the booking would stay PENDING for good.' },
+        { f: 'pay', t: 'bk', k: 'async', m: 'the saga runs to its end', s: 'CONFIRMED', d: 'Measured: confirmed by the time the stack was healthy.' },
+      ],
+    },
+  },
+},
+});
+
+TERMS.push(
+  { id: 'multi-stage-build', name: 'Multi-stage build', cat: 'Containers', step: '4b',
+    short: 'A Dockerfile with several images in a row: the early ones do the work, the last one gets only the result.',
+    plain: 'Node builds the web app and pip installs the packages in throwaway stages. The final image has neither npm nor the source folders, so it is smaller and gives an attacker fewer tools.',
+    analogy: 'Cooking in the kitchen and carrying only the plate to the table.',
+    where: `${gh('Dockerfile')}.`,
+    related: ['docker', 'vite'] },
+  { id: 'docker-volume', name: 'Volume', cat: 'Containers', step: '4b',
+    short: 'Storage that stays when a container is removed.',
+    plain: 'PostgreSQL\'s data and Kafka\'s log are on volumes, so <code>docker compose down</code> loses no booking and no message. <code>down -v</code> deletes them. Redis has none: it only holds seats for 10 minutes.',
+    where: `${gh('compose.yaml')}.`,
+    related: ['docker', 'outbox', 'kafka'] },
+  { id: 'reverse-proxy', name: 'Reverse proxy (nginx)', cat: 'Containers', step: '4b',
+    short: 'A server in front of other servers: it receives every request and passes each one to the right place.',
+    plain: 'It gives the browser one address, spreads requests over several copies of a service, and tries the next copy when one is gone. For live streams it must not collect data first (<code>proxy_buffering off</code>), or events would arrive late and in bunches.',
+    analogy: 'A hotel reception: one desk, and it knows which room you need.',
+    where: `${gh('deploy/nginx.conf')}.`,
+    related: ['same-origin', 'sse', 'docker'] },
+  { id: 'pinned-versions', name: 'Pinned versions (constraints)', cat: 'Containers', step: '4b',
+    short: 'The exact version of every package is written down, so every build installs the same ones.',
+    plain: 'Each service says which minimum versions it needs; the constraints file says which exact versions were tested. Without it, a build next month could pick up a new release and break although no code changed. The web app\'s <code>package-lock.json</code> does the same for npm.',
+    where: `${gh('backend/constraints.txt')}.`,
+    related: ['docker', 'ci'] },
+);
+</script>
+
 <!-- New data scripts go above this line. -->
 
 <script>
@@ -3626,7 +3940,7 @@ TERMS.push(
   'use strict';
   const NAV = [
     ['Start', ['home']],
-    ['Learn step by step', ['step-0', 'step-1', 'step-2a', 'step-2b', 'step-3a', 'step-3b', 'step-3c', 'step-4a', 'roadmap']],
+    ['Learn step by step', ['step-0', 'step-1', 'step-2a', 'step-2b', 'step-3a', 'step-3b', 'step-3c', 'step-4a', 'step-4b', 'roadmap']],
     ['Explore', ['flows', 'modes', 'tech', 'decisions']],
   ];
   const MERMAID_URLS = [
