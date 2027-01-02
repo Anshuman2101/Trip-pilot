@@ -58,11 +58,18 @@ def open_stream(flight_id: str):
     return stream
 
 
-def next_seat_change(stream) -> dict:
-    for line in stream:
+def wait_for_held(stream, seat: str, timeout: float = 30) -> list[dict]:
+    """Reads the stream until the seat is held; returns the other changes that came first."""
+    deadline = time.monotonic() + timeout
+    others = []
+    for line in stream:  # keep-alive lines arrive every 15 s, so the deadline is always checked
         if line.startswith(b"data: "):
-            return json.loads(line.removeprefix(b"data: "))
-    raise AssertionError("the live stream ended without an event")
+            change = json.loads(line.removeprefix(b"data: "))
+            if change["seats"] == [seat] and change["status"] == "held":
+                return others
+            others.append(change)
+        assert time.monotonic() < deadline, f"{seat} was not seen held; other changes: {others}"
+    raise AssertionError(f"the stream ended before {seat} was held; other changes: {others}")
 
 
 def book(flight_id: str, seat: str, token: str) -> dict:
@@ -91,10 +98,9 @@ def main() -> None:
     streams = [open_stream(flight_id) for _ in range(STREAMS)]
     hold = post("/holds", {"flight_id": flight_id, "seats": [watched]})
     with ThreadPoolExecutor(STREAMS) as pool:
-        changes = list(pool.map(next_seat_change, streams))
+        list(pool.map(lambda stream: wait_for_held(stream, watched), streams))
     for stream in streams:
         stream.close()
-    assert all(c["seats"] == [watched] and c["status"] == "held" for c in changes), changes
     assert call("DELETE", f"/holds/{hold['hold_id']}")[0] == 204
     print(f"ok: {STREAMS} live streams all saw seat {watched} held")
 

@@ -12,10 +12,10 @@ from smoke import (
     call,
     free_seats,
     get,
-    next_seat_change,
     open_stream,
     post,
     tomorrows_flight,
+    wait_for_held,
 )
 
 
@@ -83,12 +83,15 @@ def live_copy_killed(flight_id: str) -> None:
     reopened = time.monotonic() - started
     seat = free_seats(flight_id)[0]
     hold = post("/holds", {"flight_id": flight_id, "seats": [seat]})
-    changes = [next_seat_change(stream) for stream in streams]
+    earlier = [len(wait_for_held(stream, seat)) for stream in streams]
     for stream in streams:
         stream.close()
-    assert all(change["seats"] == [seat] for change in changes), changes
     assert call("DELETE", f"/holds/{hold['hold_id']}")[0] == 204
-    report("one live copy killed", f"{STREAMS} streams reopened in {reopened:.1f} s, all live")
+    report(
+        "one live copy killed",
+        f"{STREAMS} streams reopened in {reopened:.1f} s, all live; "
+        f"delayed changes each saw first: {earlier}",
+    )
 
 
 def whole_stack_restarted(flight_id: str) -> None:
@@ -98,10 +101,15 @@ def whole_stack_restarted(flight_id: str) -> None:
     compose("down")
     compose("up", "--detach", "--wait", "--wait-timeout", "300", "--scale", "live=2")
     waited = seconds_until_confirmed(booking_id)
-    report("down, then up", f"the half-done booking was CONFIRMED {waited:.1f} s after healthy")
+    report("full restart", f"the half-done booking was CONFIRMED {waited:.1f} s after healthy")
 
 
 if __name__ == "__main__":
     flight = tomorrows_flight()
     for drill in (payment_down, kafka_down, live_copy_killed, whole_stack_restarted):
-        drill(flight)
+        try:
+            drill(flight)
+        except Exception as error:
+            reason = f"{type(error).__name__}: {error}".replace("\n", " ")
+            print(f"::error title=Drill failed: {drill.__name__}::{reason}", flush=True)
+            raise
