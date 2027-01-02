@@ -8,7 +8,7 @@ The same images and settings as CI ([`.github/workflows/ci.yml`](../../.github/w
 
 ```bash
 docker run -d --name tp-postgres -p 5432:5432 \
-  -e POSTGRES_USER=trippilot -e POSTGRES_PASSWORD=trippilot -e POSTGRES_DB=trippilot postgres:16
+  -e POSTGRES_USER=trippilot -e POSTGRES_PASSWORD=trippilot -e POSTGRES_DB=trippilot pgvector/pgvector:pg16
 docker run -d --name tp-redis -p 6379:6379 redis:7
 docker run -d --name tp-kafka -p 9092:9092 apache/kafka:3.9.2
 ```
