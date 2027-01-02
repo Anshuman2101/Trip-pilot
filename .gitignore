@@ -13,5 +13,5 @@ node_modules/
 # Local data, caches and secrets
 .env
 *.db
-data/cache/
+backend/data/
 models/

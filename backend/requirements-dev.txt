@@ -1,4 +1,4 @@
-# Everything needed for local development and CI. Run from the repo root:
+# Everything needed for backend development and CI. Run from this folder (backend/):
 #   pip install -r requirements-dev.txt
 -e libs/common
 -e services/booking

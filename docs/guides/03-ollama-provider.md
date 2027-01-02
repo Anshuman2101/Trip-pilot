@@ -31,7 +31,7 @@ Its OpenAI-compatible API does not accept a context size per request. The altern
 
 ## 3. Point TripPilot at it
 
-In `.env` (copy `.env.example` if you don't have one), comment out the Gemini lines and set:
+In `backend/.env` (copy `backend/.env.example` if you don't have one), comment out the Gemini lines and set:
 
 ```bash
 LLM_BASE_URL=http://localhost:11434/v1
@@ -42,6 +42,8 @@ LLM_MODEL=qwen3:8b
 Check: `curl http://localhost:11434/v1/models` lists `qwen3:8b`.
 
 ## 4. Run the exam
+
+From `backend/`, with the venv active:
 
 ```bash
 python -m trippilot_exam --rpm 0 --json exam-ollama.json    # no quota locally: no pacing

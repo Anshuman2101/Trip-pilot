@@ -1,4 +1,4 @@
-# Tooling config for the whole monorepo. Each package has its own pyproject.toml.
+# Tooling config for every backend package. Each package has its own pyproject.toml.
 
 [tool.ruff]
 line-length = 100

@@ -25,9 +25,10 @@ See [docs/architecture.md](docs/architecture.md) for the design and [docs/decisi
 
 ## Run it locally (no Docker needed)
 
-Requires Python 3.12.
+Requires Python 3.12. Every command in this README runs from the `backend/` folder.
 
 ```bash
+cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
@@ -72,11 +73,11 @@ curl "http://127.0.0.1:8000/fare-rules/search?q=Do+I+need+a+visa+for+Thailand"  
 python -m trippilot_agent.evals.retrieval                                  # keyword vs vector vs hybrid
 ```
 
-The first start downloads the embedding model (about 80 MB) into `models/` and checks its SHA-256.
+The first start downloads the embedding model (about 80 MB) into `backend/models/` and checks its SHA-256.
 
 ### Chat with the agent
 
-Needs a model: copy `.env.example` to `.env` and fill in the `LLM_*` lines (a free Gemini key works). Without one, `/agent/chat` answers 503 and everything else still works.
+Needs a model: copy `backend/.env.example` to `backend/.env` and fill in the `LLM_*` lines (a free Gemini key works). Without one, `/agent/chat` answers 503 and everything else still works.
 
 ```bash
 # 1. Ask. budget_inr is set by the app, and the tools refuse anything above it.
@@ -134,16 +135,20 @@ It fails if a seat is sold twice or p99 latency exceeds the limit, and compares 
 ## Repository layout
 
 ```
-libs/common/     shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
-services/        one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop)
-apps/monolith/   local mode: every service in one process on the in-memory bus
-simulator/       traffic bots: simulated passengers using the public API
-exam/            the agent's exam: 20 scenarios on a real model, graded in code
-loadtest/        k6 flash-sale test
-tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
-models/          downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
-docs/            interactive guide, architecture, decisions (ADRs), setup guides
+backend/              Python: everything that runs on the server
+  libs/common/        shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
+  services/           one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop)
+  apps/monolith/      local mode: every service in one process on the in-memory bus
+  simulator/          traffic bots: simulated passengers using the public API
+  exam/               the agent's exam: 20 scenarios on a real model, graded in code
+  loadtest/           k6 flash-sale test
+  tests/e2e/          whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
+  models/             downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
+docs/                 interactive guide, architecture, decisions (ADRs), setup guides
+.github/workflows/    CI: lint and tests, the same tests on real infrastructure, a load-test run, the agent exam
 ```
+
+Why two folders in one repository, and why the backend will serve the web app: [ADR-0011](docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md).
 
 ## License
 

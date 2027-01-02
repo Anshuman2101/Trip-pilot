@@ -43,6 +43,8 @@ $env:TEST_KAFKA_BOOTSTRAP_SERVERS = "localhost:9092"
 
 ## 3. Run them
 
+From `backend/`, with the venv active:
+
 ```bash
 pytest -m integration          # only the real-infrastructure tests (as in CI)
 pytest                         # everything: local and real

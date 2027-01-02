@@ -17,10 +17,10 @@ on:
   push:
     branches: [main]
     paths:
-      - services/agent/src/trippilot_agent/agent.py
-      - services/agent/src/trippilot_agent/tools.py
-      - services/agent/src/trippilot_agent/llm.py
-      - exam/src/**
+      - backend/services/agent/src/trippilot_agent/agent.py
+      - backend/services/agent/src/trippilot_agent/tools.py
+      - backend/services/agent/src/trippilot_agent/llm.py
+      - backend/exam/src/**
 
 permissions:
   contents: read
@@ -55,14 +55,16 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: |
-            requirements-dev.txt
-            **/pyproject.toml
+            backend/requirements-dev.txt
+            backend/**/pyproject.toml
       - run: pip install -r requirements-dev.txt
+        working-directory: backend
       - uses: actions/cache@v4
         with:
-          path: models
+          path: backend/models
           key: embedding-model-913d7300
       - name: Exam
+        working-directory: backend
         run: >-
           python -m trippilot_exam --repeat "$REPEAT" --only "$ONLY" --rpm "$RPM"
           --json exam-results.json --summary "$GITHUB_STEP_SUMMARY"
@@ -71,5 +73,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: exam-results
-          path: exam-results.json
+          path: backend/exam-results.json
           if-no-files-found: ignore

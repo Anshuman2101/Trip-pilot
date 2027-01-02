@@ -274,7 +274,7 @@ tr.right td{background:var(--ok-soft)}
     <div class="card concept"><h3>Ports and adapters</h3><p>Business code only talks to small interfaces called <span class="t" data-t="ports-adapters">ports</span>: "publish an event", "give me a database connection". An adapter is one implementation of a port: an in-memory queue or Kafka, SQLite or PostgreSQL. A launcher decides which adapters to plug in. This gives TripPilot its <span class="t" data-t="run-modes">two run modes</span>.</p></div>
     <div class="card concept"><h3>Events and the event bus</h3><p>Services don't call into each other's code. They publish <span class="t" data-t="event">events</span> ("PaymentAuthorized") on an <span class="t" data-t="event-bus">event bus</span>, and whoever is interested subscribes. Step 0 defines what an event looks like and the bus interface, with an in-memory version. Step 2a adds Kafka behind the same interface.</p></div>
     <div class="card concept"><h3>A contract for every service</h3><p>Every service provides the same four things (<span class="t" data-t="service-module">ServiceModule</span>): a name, <code>register()</code> to add its web routes and event handlers, and <code>start()</code> / <code>stop()</code>. That's why one launcher can host all services, or one each.</p></div>
-    <div class="card concept"><h3>One repository, one package per service</h3><p>All code lives in one Git repository (<span class="t" data-t="monorepo">monorepo</span>), but each service is its own installable Python package. A service can only use another's code if it says so explicitly, which keeps the boundaries honest.</p></div>
+    <div class="card concept"><h3>One repository, one package per service</h3><p>All code lives in one Git repository (<span class="t" data-t="monorepo">monorepo</span>), but each service is its own installable Python package. A service can only use another's code if it says so explicitly, which keeps the boundaries honest. Since Step 4, all the Python code sits in <code>backend/</code> and the web app in <code>frontend/</code> (<a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">ADR-0011</a>).</p></div>
     <div class="card concept"><h3>Continuous integration</h3><p>On every push, GitHub runs the linter and all tests on a fresh machine (<span class="t" data-t="ci">CI</span>). A mistake shows up minutes after it's made. Later steps use CI as "the machine with Docker" to test against real Kafka, Redis and PostgreSQL.</p></div>
   </div>
 
@@ -1299,7 +1299,7 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
   <p class="lead">Each item gets a full page, with theory, flows and diagrams, when it is built.</p>
 
   <div class="grid">
-    <div class="card"><b>Step 4: web app and containers</b><p>A React web app with search, seat map and AI chat, with live seat and price updates (<span class="t" data-t="sse">SSE</span>). A Dockerfile per service and a <span class="t" data-t="docker">Docker Compose</span> file that starts everything, checked in CI.</p></div>
+    <div class="card"><b>Step 4: web app and containers</b><p>A React web app (in <code>frontend/</code>, served by the backend: no separate deployment) with search, seat map and AI chat, and live seat updates (<span class="t" data-t="sse">SSE</span>). Dockerfiles and a <span class="t" data-t="docker">Docker Compose</span> file that starts everything, checked in CI.</p></div>
     <div class="card"><b>Personal-laptop session</b><p>The full system with Docker Compose, k6 numbers in full mode, the agent evaluated with Ollama, and a demo recording.</p></div>
     <div class="card"><b>Phase 2: depth</b><p>A C++ <span class="t" data-t="grpc">gRPC</span> search and dynamic pricing engine; flight disruptions with agent-led rebooking; tracing with <span class="t" data-t="opentelemetry">OpenTelemetry and Grafana</span>; <span class="t" data-t="gdpr">GDPR erasure</span> across every service; PCI-style card tokenization.</p></div>
     <div class="card"><b>Phase 3: production polish</b><p><span class="t" data-t="kubernetes">Kubernetes with Helm, deployed by ArgoCD, on Azure created with Terraform</span>; security scanning in CI; an optional adapter for a real airline sandbox.</p></div>
@@ -1351,6 +1351,8 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
     <tr><td><a data-code="docs/decisions/0007-load-testing-open-model-p99-per-seat-proof.md">0007</a></td><td>Load testing with an open model, p99 and a per-seat proof</td><td>Honest latency under a real sale's load; an automatic proof that no seat is sold twice.</td><td>A closed model; averages; checking by hand.</td><td><a href="#step-2b">2b</a></td></tr>
     <tr><td><a data-code="docs/decisions/0008-fare-rule-search-pgvector-measured-default.md">0008</a></td><td>Fare-rule search in pgvector, one chunk per section, vector search by default</td><td>One database; vector search measured best (97% right section first).</td><td>ChromaDB; hybrid search as the default; fixed-size chunks.</td><td><a href="#step-3a">3a</a></td></tr>
     <tr><td><a data-code="docs/decisions/0009-agent-mcp-tools-traveller-confirms.md">0009</a></td><td>The agent: MCP tools with no book or pay tool; the traveller confirms a proposal; any OpenAI-compatible model</td><td>A manipulated model can't spend money; double clicks book once; the provider is a setting and CI needs no key.</td><td>A book tool with a "confirmed" flag; rules in the prompt only; an agent framework; a real model in every CI run.</td><td><a href="#step-3b">3b</a></td></tr>
+    <tr><td><a data-code="docs/decisions/0010-agent-exam-graded-in-code-gated-on-safety.md">0010</a></td><td>The agent's exam: 20 scenarios on a real model, graded in code, failed by any safety violation</td><td>Comparable numbers for any model; reproducible grading; one unsafe act is never averaged away.</td><td>An LLM judge; matching exact text; running it on every push.</td><td><a href="#step-3c">3c</a></td></tr>
+    <tr><td><a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">0011</a></td><td><code>backend/</code> and <code>frontend/</code> in one repository; the backend serves the web app</td><td>The layout explains itself; API and screen change in one commit; one deployable, one origin (no CORS).</td><td>Everything at the root; two repositories; deploying the web app separately.</td><td><a href="#roadmap">4</a></td></tr>
   </table>
 </section>
 
@@ -1366,7 +1368,9 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
 <script>
 /* ---------- Content data. Text can contain HTML: T(id, label) links a term, gh(path) links a file on GitHub. ---------- */
 const REPO_URL = 'https://github.com/Anshuman2101/Trip-pilot/blob/main/';
-const gh = (path, label) => `<a class="code-link" href="${REPO_URL}${path}" target="_blank" rel="noopener">${label || path.replace(/\/$/, '').split('/').pop()}</a>`;
+// Backend paths may be written from backend/ (the code moved there in Step 4, ADR-0011).
+const repoPath = (p) => (/^(libs|services|apps|simulator|exam|tests|loadtest)\/|^(pyproject\.toml|requirements-dev\.txt)$/.test(p) ? `backend/${p}` : p);
+const gh = (path, label) => `<a class="code-link" href="${REPO_URL}${repoPath(path)}" target="_blank" rel="noopener">${label || path.replace(/\/$/, '').split('/').pop()}</a>`;
 const T = (id, label) => `<span class="t" data-t="${id}" tabindex="0" role="button">${label}</span>`;
 const DIAGRAMS = {};
 const FLOWS = {};
@@ -1572,9 +1576,9 @@ TERMS.push(
     related: ['run-modes', 'fastapi'] },
   { id: 'monorepo', name: 'Monorepo, one package per service', cat: 'Architecture', step: '0',
     short: 'All services in one Git repository, each as its own installable Python package.',
-    plain: 'One repository makes a change across services one commit. Separate packages make dependencies explicit: booking can\'t import payment\'s code unless it declares it.',
-    why: `Keeps service boundaries visible for one developer, without the overhead of many repositories (${gh('docs/decisions/0002-one-package-per-service.md', 'ADR-0002')}).`,
-    where: '<code>services/*/pyproject.toml</code>, <code>libs/common</code>, and <code>requirements-dev.txt</code> (installs every package in editable mode).',
+    plain: 'One repository makes a change across services one commit. Separate packages make dependencies explicit: booking can\'t import payment\'s code unless it declares it. Two top-level folders split the languages: <code>backend/</code> (Python) and <code>frontend/</code> (the web app).',
+    why: `Keeps service boundaries visible for one developer, without the overhead of many repositories (${gh('docs/decisions/0002-one-package-per-service.md', 'ADR-0002')}, ${gh('docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md', 'ADR-0011')}).`,
+    where: '<code>backend/services/*/pyproject.toml</code>, <code>backend/libs/common</code>, and <code>backend/requirements-dev.txt</code> (installs every package in editable mode).',
     related: ['microservice'] },
   { id: 'event', name: 'Event', cat: 'Architecture', step: '0',
     short: 'A record that something happened, for example "PaymentAuthorized".',
@@ -3588,7 +3592,7 @@ TERMS.push(
   /* ----- start ----- */
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.dataset.theme = saved('tp-guide-theme', prefersDark ? 'dark' : 'light');
-  $$('[data-code]').forEach((a) => { a.href = REPO_URL + a.dataset.code; a.target = '_blank'; a.rel = 'noopener'; });
+  $$('[data-code]').forEach((a) => { a.href = REPO_URL + repoPath(a.dataset.code); a.target = '_blank'; a.rel = 'noopener'; });
   $$('.t').forEach((el) => { el.tabIndex = 0; el.setAttribute('role', 'button'); });
   buildSidebar();
   refreshProgress();

@@ -16,7 +16,7 @@ Check: `k6 version`.
 
 Failure simulation must be off, so every booking can be confirmed.
 
-**Local mode** (works today):
+**Local mode** (works today), from `backend/` with the venv active:
 
 ```bash
 # Windows PowerShell: Remove-Item -Recurse data; $env:PAYMENT_DECLINE_RATE=0; $env:TICKETING_FAILURE_RATE=0
@@ -30,7 +30,7 @@ Local mode keeps everything in one process with SQLite. Its numbers show the cod
 
 ## 3. Run the flash sale
 
-In a second terminal, from the repo root:
+In a second terminal, also from `backend/`:
 
 ```bash
 k6 run loadtest/flash-sale.js                                      # 100 buyers/s for 60 s

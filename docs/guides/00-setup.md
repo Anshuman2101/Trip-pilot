@@ -24,7 +24,10 @@ cd Trip-pilot
 
 ## 3. Create the Python environment
 
+The backend (all the Python code) lives in `backend/`; every Python command runs from there.
+
 ```bash
+cd backend
 python -m venv .venv
 ```
 
@@ -40,6 +43,8 @@ pip install -r requirements-dev.txt
 ```
 
 ## 4. Create your `.env`
+
+Still in `backend/`:
 
 ```bash
 cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
@@ -76,7 +81,7 @@ The agent joins `services` in Step 3.
 |---|---|
 | `python` opens the Microsoft Store (Windows) | Install Python from python.org and tick "Add python.exe to PATH", or use `py -3.12` instead of `python`. |
 | `Activate.ps1 cannot be loaded because running scripts is disabled` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once. |
-| `ModuleNotFoundError: trippilot_common` | The venv isn't active, or `pip install -r requirements-dev.txt` wasn't run from the repo root. |
+| `ModuleNotFoundError: trippilot_common` | The venv isn't active, or `pip install -r requirements-dev.txt` wasn't run from `backend/`. |
 | `docker: command not found` / cannot connect to the Docker daemon | Start Docker Desktop and wait until it says "running". |
 | SSL certificate errors during `pip install` behind a corporate proxy | Set `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` in `.env` to your proxy's root certificate (`.pem`). |
 

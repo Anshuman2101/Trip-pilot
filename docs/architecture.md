@@ -287,8 +287,8 @@ Each mode has a small launcher that picks the adapters and starts the services:
 
 | Launcher | Runs | Adapters |
 |---|---|---|
-| `apps/monolith` (`trippilot_monolith.main`) | booking, payment, ticketing and the agent in one process | in-memory bus, one SQLite file per service, fakeredis, in-memory vectors |
-| `services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent); the agent calls booking over HTTP (`BOOKING_URL`) |
+| `backend/apps/monolith` (`trippilot_monolith.main`) | booking, payment, ticketing and the agent in one process | in-memory bus, one SQLite file per service, fakeredis, in-memory vectors |
+| `backend/services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent); the agent calls booking over HTTP (`BOOKING_URL`) |
 
 Kafka topics, keyed by `booking_id`:
 
@@ -306,7 +306,7 @@ Kafka topics, keyed by `booking_id`:
 | Component | Status |
 |---|---|
 | Event model + EventBus port, in-memory adapter | Done |
-| Local-mode app (`apps/monolith`) | Done |
+| Local-mode app (`backend/apps/monolith`) | Done |
 | CI (lint + tests, integration tests on real PostgreSQL + Redis + Kafka) | Done |
 | Simulated airline schedule (8 airports, 2 airlines, A320 seat maps) | Done |
 | Booking + seat holds + idempotency | Done |
