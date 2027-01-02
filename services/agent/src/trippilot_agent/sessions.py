@@ -79,11 +79,14 @@ class Sessions:
         return session
 
     def add_proposal(self, session: Session, proposal: Proposal) -> None:
-        for old in [p for p in session.proposals.values() if p.hold_id == proposal.hold_id]:
-            del session.proposals[old.proposal_id]
-            self._proposals.pop(old.proposal_id, None)
+        self.drop_proposals(session, proposal.hold_id)
         session.proposals[proposal.proposal_id] = proposal
         self._proposals[proposal.proposal_id] = proposal
+
+    def drop_proposals(self, session: Session, hold_id: str) -> None:
+        for old in [p for p in session.proposals.values() if p.hold_id == hold_id]:
+            del session.proposals[old.proposal_id]
+            self._proposals.pop(old.proposal_id, None)
 
     def proposal(self, proposal_id: str) -> tuple[Session, Proposal] | None:
         proposal = self._proposals.get(proposal_id)

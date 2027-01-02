@@ -1,0 +1,75 @@
+name: agent-exam
+
+# The agent's exam against a real language model. Not on every push: it spends model quota, and
+# its results vary from run to run (ADR-0010). It runs on demand, and on pushes that change the
+# prompt, the tools, the model adapter or the exam, once the repository variable LLM_MODEL is set.
+# Setup: Settings > Secrets and variables > Actions: secret LLM_API_KEY; variables LLM_BASE_URL,
+# LLM_MODEL and, optionally, LLM_RPM (requests per minute, default 10).
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Runs per scenario
+        default: "1"
+      only:
+        description: Scenario ids, comma-separated (empty for all 20)
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - services/agent/src/trippilot_agent/agent.py
+      - services/agent/src/trippilot_agent/tools.py
+      - services/agent/src/trippilot_agent/llm.py
+      - exam/src/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-exam # one exam at a time: they share one model quota
+  cancel-in-progress: false
+
+jobs:
+  exam:
+    if: github.event_name == 'workflow_dispatch' || vars.LLM_MODEL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      # Inputs reach the shell as variables, never pasted into the script: no injection.
+      REPEAT: ${{ inputs.repeat || '1' }}
+      ONLY: ${{ inputs.only }}
+      RPM: ${{ vars.LLM_RPM || '10' }}
+    steps:
+      - name: Check the model settings
+        run: |
+          if [ -z "$LLM_BASE_URL" ] || [ -z "$LLM_MODEL" ] || [ -z "$LLM_API_KEY" ]; then
+            echo "::error::Set the LLM_API_KEY secret and the LLM_BASE_URL and LLM_MODEL variables (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            **/pyproject.toml
+      - run: pip install -r requirements-dev.txt
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: embedding-model-913d7300
+      - name: Exam
+        run: >-
+          python -m trippilot_exam --repeat "$REPEAT" --only "$ONLY" --rpm "$RPM"
+          --json exam-results.json --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep every transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exam-results
+          path: exam-results.json
+          if-no-files-found: ignore

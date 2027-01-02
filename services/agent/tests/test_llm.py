@@ -159,6 +159,30 @@ async def test_a_refused_request_is_not_retried() -> None:
     assert len(requests) == 1
 
 
+def quota(delay: str) -> httpx.Response:
+    """Gemini's answer when a quota is spent: the wait is in the body, not in a header."""
+    body = [{"error": {"code": 429, "details": [{"retryDelay": delay}]}}]
+    return httpx.Response(429, json=body)
+
+
+async def test_a_spent_daily_quota_fails_at_once() -> None:
+    requests, client = provider(quota("6840s"))
+
+    with pytest.raises(LlmError) as refused:
+        await model(client).complete([{"role": "user", "content": "Hi"}], [])
+
+    assert (refused.value.status_code, refused.value.retry_after) == (429, 6840)
+    assert len(requests) == 1  # no point retrying for almost 2 hours
+
+
+async def test_waits_as_long_as_the_provider_asks_when_it_is_short() -> None:
+    requests, client = provider(quota("0s"), answer({"role": "assistant", "content": "Hello"}))
+
+    turn = await model(client).complete([{"role": "user", "content": "Hi"}], [])
+
+    assert (turn.text, len(requests)) == ("Hello", 2)
+
+
 @pytest.fixture
 def settings_from(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Settings]:
     for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY"):

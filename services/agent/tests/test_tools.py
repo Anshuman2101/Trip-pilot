@@ -12,6 +12,10 @@ from mcp import Client
 from mcp.types import CallToolResult
 
 from trippilot_agent.booking_api import BookingApiError
+from trippilot_agent.fare_rules.documents import load_chunks
+from trippilot_agent.fare_rules.search import FareRuleSearch
+from trippilot_agent.fare_rules.stores import InMemoryRuleStore
+from trippilot_agent.tools import build_tool_servers
 
 DAY = "2027-01-08"
 FLIGHT = "TP105-20270108"  # BLR -> GOI, 4,200 a seat; 1A and 1F are taken
@@ -191,6 +195,18 @@ async def test_releases_a_hold(kit) -> None:
     assert session.holds == {} and kit.booking.holds == {}
 
 
+async def test_releasing_a_hold_withdraws_its_proposal(kit) -> None:
+    session = kit.sessions.create()
+    held = data(await kit.call("hold_seats", session, flight_id=FLIGHT, seats=["3A"]))
+    await kit.call("propose_booking", session, hold_id=held["hold_id"], passenger_name="Asha")
+    [proposal_id] = session.proposals
+
+    data(await kit.call("release_hold", session, hold_id=held["hold_id"]))
+
+    assert session.proposals == {}
+    assert kit.sessions.proposal(proposal_id) is None  # Confirm now answers 404, not a failure
+
+
 async def test_remembers_which_rule_sections_a_chat_retrieved(kit) -> None:
     session = kit.sessions.create()
 
@@ -207,6 +223,29 @@ async def test_remembers_which_rule_sections_a_chat_retrieved(kit) -> None:
     ids = [section["id"] for section in rules["sections"]]
     assert ids[0] == "monsoon-air-saver#baggage-allowance"
     assert list(session.retrieved) == ids  # what the citation check accepts in this chat
+
+
+async def test_finds_the_fares_rule_when_the_model_moves_the_fare_into_filters(kit, minilm) -> None:
+    # Gemini 3.5 Flash-Lite's real call in the exam: airline and fare only as filters. With the
+    # question alone, the right section wasn't among the 3 returned.
+    rules = FareRuleSearch(InMemoryRuleStore(), minilm)
+    await rules.index(load_chunks())
+    _, agent = build_tool_servers(kit.api, rules, kit.sessions)
+    arguments = {"question": "Can I get my money back if I cancel?"}
+
+    async with Client(agent) as client:
+        filtered = await client.call_tool(
+            "search_fare_rules", {**arguments, "airline": "Monsoon Air", "fare": "Saver"}
+        )
+        general = await client.call_tool(
+            "search_fare_rules",
+            {"question": "How big can my cabin bag be?", "airline": "Monsoon Air", "fare": "Saver"},
+        )
+
+    assert "monsoon-air-saver#cancellation-and-refunds" in [
+        s["id"] for s in data(filtered)["sections"]
+    ]
+    assert "baggage#cabin-bags" in [s["id"] for s in data(general)["sections"]]
 
 
 async def test_an_outage_is_reported_without_internals(kit) -> None:

@@ -7,6 +7,7 @@
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,10 +18,19 @@ import httpx2 as httpx
 from trippilot_common.config import Settings
 
 Message = dict[str, Any]
+# Longest wait between retries. A provider asking for longer (a spent daily quota) fails at once.
+MAX_RETRY_WAIT = 30.0
 
 
 class LlmError(Exception):
     """The model provider failed or refused the request."""
+
+    def __init__(
+        self, message: str, *, status_code: int | None = None, retry_after: float | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after = retry_after  # seconds the provider asked to wait, if it said
 
 
 @dataclass(frozen=True)
@@ -83,23 +93,24 @@ class OpenAICompatibleModel:
         if tools:
             body["tools"] = [_portable_tool(tool) for tool in tools]
             body["tool_choice"] = "auto"
-        for attempt in range(self._retries + 1):
+        attempt = 0
+        while True:
             try:
                 response = await self._http.post(self._url, json=body, headers=self._headers)
             except httpx.TransportError as error:
                 if attempt == self._retries:
                     raise LlmError(f"could not reach the model provider: {error}") from error
-                await asyncio.sleep(2**attempt)
-                continue
-            if response.status_code == 429 or response.status_code >= 500:
-                if attempt == self._retries:
-                    break
-                await asyncio.sleep(_retry_after(response, default=2**attempt))
-                continue
-            if response.is_error:
-                break
-            return _parse(response.json())
-        raise LlmError(f"model provider answered {response.status_code}: {response.text[:300]}")
+                wait = None
+            else:
+                if response.status_code != 429 and response.status_code < 500:
+                    if response.is_error:
+                        raise _refused(response)
+                    return _parse(response.json())
+                wait = _requested_wait(response)
+                if attempt == self._retries or (wait or 0) > MAX_RETRY_WAIT:
+                    raise _refused(response, wait)
+            await asyncio.sleep(wait if wait is not None else min(2**attempt, MAX_RETRY_WAIT))
+            attempt += 1
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -132,11 +143,13 @@ def call(name: str, **arguments: Any) -> ModelTurn:
     return ModelTurn(tool_calls=(ToolCall(f"call_{uuid.uuid4().hex[:8]}", name, arguments),))
 
 
-def model_from_settings(settings: Settings) -> ChatModel | None:
+def model_from_settings(settings: Settings, *, retries: int = 3) -> ChatModel | None:
+    """``retries``: 3 (about 7 s of waiting) suits a traveller in a chat; a batch job can wait
+    longer."""
     if not (settings.llm_base_url and settings.llm_model):
         return None
     key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-    return OpenAICompatibleModel(settings.llm_base_url, settings.llm_model, key)
+    return OpenAICompatibleModel(settings.llm_base_url, settings.llm_model, key, retries=retries)
 
 
 def last_tool_result(messages: list[Message]) -> dict[str, Any]:
@@ -215,8 +228,20 @@ def _portable_schema(schema: Any, root: Message) -> Any:
     return result
 
 
-def _retry_after(response: httpx.Response, default: float) -> float:
-    try:
-        return min(float(response.headers.get("retry-after", default)), 30.0)
-    except ValueError:
-        return default
+def _requested_wait(response: httpx.Response) -> float | None:
+    """Seconds the provider asked to wait: the Retry-After header, or Google's RetryInfo."""
+    if (header := response.headers.get("retry-after")) is not None:
+        try:
+            return max(float(header), 0.0)
+        except ValueError:
+            return None  # an HTTP date: rare, so plain backoff is used
+    match = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', response.text)
+    return float(match.group(1)) if match else None
+
+
+def _refused(response: httpx.Response, retry_after: float | None = None) -> LlmError:
+    return LlmError(
+        f"model provider answered {response.status_code}: {response.text[:300]}",
+        status_code=response.status_code,
+        retry_after=retry_after,
+    )

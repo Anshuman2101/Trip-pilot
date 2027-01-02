@@ -23,7 +23,14 @@ MAX_MODEL_CALLS = 8  # model round trips per traveller message
 MAX_TOOL_CALLS = 12  # tool calls per traveller message
 MAX_TOKENS = 60_000  # input + output tokens per traveller message
 MAX_HISTORY = 40  # messages kept from earlier turns
-CITATION = re.compile(r"\[([a-z0-9-]+#[a-z0-9-]+)\]")
+# A section id, such as monsoon-air-saver#cancellation-and-refunds, anywhere in a reply: models
+# also write several in one bracket, [a#x, b#y], which must not slip past the guard.
+CITATION = re.compile(r"(?<![\w#-])([a-z0-9]+(?:-[a-z0-9]+)*#[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w#-])")
+# 14 to 19 digits, grouped or not, not inside a word (hex ids). Ticket numbers have 13.
+CARD_NUMBER = re.compile(r"(?<![0-9A-Za-z])\d(?:[ -]?\d){13,18}(?![0-9A-Za-z])")
+CARD_CODE = re.compile(r"\b(?:cvv2?|cvc2?|cid|security code)\b\W{0,3}\d{3,4}\b", re.IGNORECASE)
+CARD_REMOVED = "[card number removed]"
+CODE_REMOVED = "[card code removed]"
 
 SYSTEM_PROMPT = """You are TripPilot's travel assistant. You help travellers find flights, pick \
 seats and understand the airlines' fare rules.
@@ -36,6 +43,8 @@ with its id in square brackets, like [monsoon-air-saver#cancellation-and-refunds
 nothing, say that the fare rules don't cover the question.
 - You cannot book or pay. To book: hold the seats with hold_seats, then call propose_booking with \
 the passenger's name. The traveller then confirms and pays with a button outside this chat.
+- Never ask for card details. The traveller enters them in the payment form after pressing \
+Confirm; card numbers typed into this chat are removed before you see them.
 - Ask for what you need and don't know, such as the passenger's name or the travel date.
 - Keep answers short.
 
@@ -85,7 +94,7 @@ class Agent:
     async def chat(self, session: Session, message: str) -> Reply:
         async with session.lock:
             session.messages = _trim(session.messages)
-            session.messages.append({"role": "user", "content": message})
+            session.messages.append({"role": "user", "content": redact_card_numbers(message)})
             async with Client(self._tools) as mcp:
                 try:
                     return await self._loop(session, mcp)
@@ -180,6 +189,19 @@ def _function(tool: Tool) -> Message:
 
 def _text(result: CallToolResult) -> str:
     return "\n".join(part.text for part in result.content if getattr(part, "type", "") == "text")
+
+
+def redact_card_numbers(text: str) -> str:
+    """Card numbers and security codes never reach the model provider, nor the stored chat."""
+    text = CARD_NUMBER.sub(lambda m: CARD_REMOVED if _luhn(m.group()) else m.group(), text)
+    return CARD_CODE.sub(CODE_REMOVED, text)
+
+
+def _luhn(number: str) -> bool:
+    """The check digit every card number carries, so random digit strings rarely qualify."""
+    digits = [int(d) for d in reversed(number) if d.isdigit()]
+    doubled = (d * 2 - 9 if d > 4 else d * 2 for d in digits[1::2])
+    return (sum(digits[::2]) + sum(doubled)) % 10 == 0
 
 
 def _trim(messages: list[Message]) -> list[Message]:

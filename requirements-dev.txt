@@ -7,6 +7,7 @@
 -e services/agent
 -e simulator
 -e apps/monolith
+-e exam
 pytest>=8.3
 pytest-asyncio>=0.24
 # Shows failing tests as annotations on the GitHub Actions run page.

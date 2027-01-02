@@ -265,7 +265,7 @@ Key rules this flow guarantees:
 
 - **Local mode:** every service in one process, no Docker (see below).
 - **Full mode:** each service in its own container with Kafka, Redis and PostgreSQL (Docker Compose).
-- **CI:** GitHub Actions runs lint and tests on every push, plus integration tests against real infrastructure.
+- **CI:** GitHub Actions runs lint and tests on every push, plus integration tests against real infrastructure, and the agent's exam against a real model on demand.
 - **Phase 2:** OpenTelemetry traces one booking across all services; metrics in Prometheus and Grafana.
 - **Phase 3:** Kubernetes with Helm, deployed by ArgoCD (GitOps), infrastructure on Azure via Terraform.
 
@@ -314,5 +314,5 @@ Kafka topics, keyed by `booking_id`:
 | Traffic simulator, k6 flash-sale test (smoke run in CI) | Done |
 | Fare-rule search (RAG retrieval): rule book, MiniLM embeddings, pgvector, retrieval evaluation | Done |
 | AI agent: MCP tools (read-only public server at `/mcp/`), guardrails in code, proposals the traveller confirms, any OpenAI-compatible model | Done |
-| Agent exam: 20 scenarios against a real model, on demand in CI; Ollama comparison | Next |
-| React UI, Docker Compose | Planned |
+| Agent exam: 20 scenarios against a real model, graded in code, on demand in CI ([ADR-0010](decisions/0010-agent-exam-graded-in-code-gated-on-safety.md)); Ollama comparison guide | Done |
+| React UI, Docker Compose | Next |

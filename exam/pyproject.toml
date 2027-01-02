@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-exam"
+version = "0.1.0"
+description = "The AI agent's exam: 20 scenarios against a real language model, graded in code"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-monolith",
+    "httpx2>=2.18",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_exam"]

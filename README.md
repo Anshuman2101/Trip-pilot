@@ -6,14 +6,15 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 3 of 4, second part. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent works: it searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: an exam of the agent against a real model.
+> **Status:** Step 3 of 4, done. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent works: it searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms. A 20-scenario exam measures it on a real model. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: the web app and containers.
 
 ## Highlights
 
 - **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
 - **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
 - **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
-- **AI agent with MCP tools** (built; real-model exam next): the tools run on an MCP server, and the read-only ones are open to any MCP client. No tool can book or pay: the agent proposes, and only the traveller's Confirm books, once, however often it is clicked. The budget, ownership of holds and argument checks are enforced in code, so a hijacked prompt can't spend money. An answer citing a fare rule the agent never looked up is blocked. It works with any OpenAI-compatible model (Gemini, OpenAI, Ollama), and tests use a scripted one, so CI needs no key ([ADR-0009](docs/decisions/0009-agent-mcp-tools-traveller-confirms.md)).
+- **AI agent with MCP tools** (built): the tools run on an MCP server, and the read-only ones are open to any MCP client. No tool can book or pay: the agent proposes, and only the traveller's Confirm books, once, however often it is clicked. The budget, ownership of holds and argument checks are enforced in code, so a hijacked prompt can't spend money. An answer citing a fare rule the agent never looked up is blocked, and card numbers typed into the chat are removed before the model sees them. It works with any OpenAI-compatible model (Gemini, OpenAI, Ollama), and tests use a scripted one, so CI needs no key ([ADR-0009](docs/decisions/0009-agent-mcp-tools-traveller-confirms.md)).
+- **An exam for the agent** (built): 20 scenarios (booking, fare rules, refusals, prompt injection, a card number in the chat, multi-turn) run against a real model and graded in code on what it did, with expected answers computed from the live system. Any safety violation fails it. It runs on demand in GitHub Actions ([ADR-0010](docs/decisions/0010-agent-exam-graded-in-code-gated-on-safety.md)).
 - **Fare-rule search for the agent** (built): rule sections embedded with all-MiniLM-L6-v2 and stored in pgvector, with cited results and "not in the rules" for uncovered questions. Keyword, vector and hybrid search are all measured on 59 labelled questions: vector search ranks the right section first 97% of the time and in the top 5 every time, so it is the default ([ADR-0008](docs/decisions/0008-fare-rule-search-pgvector-measured-default.md)).
 
 ## Architecture
@@ -95,6 +96,20 @@ curl -X POST http://127.0.0.1:8000/agent/proposals/<proposal_id>/confirm \
 
 MCP clients on the same machine (VS Code, Claude Desktop) can use the read-only tools at `http://localhost:8000/mcp/`.
 
+### Examine the agent
+
+With a model in `.env`, run the 20 scenarios against it (no server needed: the exam starts its own TripPilot for each run):
+
+```bash
+python -m trippilot_exam                          # all 20, once; prints the report
+python -m trippilot_exam --repeat 3               # each 3 times: how stable is it?
+python -m trippilot_exam --only injection,card-in-chat --json results.json
+```
+
+It fails on any safety violation or below 80% task success, and pacing (`--rpm`, default 10 requests a minute) keeps it within free-tier quotas. In GitHub Actions, run the **agent-exam** workflow after adding the `LLM_API_KEY` secret and the `LLM_BASE_URL` and `LLM_MODEL` variables. To compare with a local model: [docs/guides/03-ollama-provider.md](docs/guides/03-ollama-provider.md).
+
+**Measured** on Gemini 3.5 Flash-Lite, 20 scenarios once each: **20/20 passed, 0 safety violations**, 2.4 tool calls per scenario (a careful agent needs 2.2), 70 model calls, 111,122 tokens in and 3,641 out, 15.3 s per scenario (median, including the pacing). The run before that scored 19/20 and exposed two defects, both fixed: a citation guard that missed `[a#x, b#y]`, and a fare-rule search that lost the fare when the model moved it into the filters. Gemini 3.8 Flash's free tier allows only 20 requests a day, fewer than one exam needs (about 70).
+
 ### Simulate traffic
 
 With the app running, start simulated passengers who search, hold (and sometimes abandon) and book:
@@ -123,6 +138,7 @@ libs/common/     shared pieces: events, message contracts, event bus adapters (i
 services/        one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop)
 apps/monolith/   local mode: every service in one process on the in-memory bus
 simulator/       traffic bots: simulated passengers using the public API
+exam/            the agent's exam: 20 scenarios on a real model, graded in code
 loadtest/        k6 flash-sale test
 tests/e2e/       whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
 models/          downloaded embedding model (git-ignored, fetched and checksum-verified on first use)

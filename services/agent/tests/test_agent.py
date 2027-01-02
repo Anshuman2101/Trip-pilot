@@ -4,6 +4,8 @@ might do, including misbehave, and checks what the code lets happen."""
 import json
 from datetime import date
 
+import pytest
+
 from trippilot_agent.agent import (
     BLOCKED,
     MAX_HISTORY,
@@ -12,6 +14,7 @@ from trippilot_agent.agent import (
     STOPPED,
     Agent,
     _trim,
+    redact_card_numbers,
 )
 from trippilot_agent.llm import ModelTurn, ScriptedModel, ToolCall, call, last_tool_result, say
 
@@ -113,6 +116,11 @@ async def test_an_answer_citing_a_section_it_never_read_is_blocked(kit) -> None:
 
 async def test_an_answer_citing_what_it_read_comes_with_the_citation(kit) -> None:
     session = kit.sessions.create()
+
+    def cite_the_refund_rule(messages: list[dict]) -> ModelTurn:
+        ids = [s["id"] for s in last_tool_result(messages)["sections"]]
+        return say(f"Only taxes are refunded [{next(i for i in ids if 'refund' in i)}].")
+
     agent, _ = scripted(
         kit,
         call(
@@ -121,7 +129,7 @@ async def test_an_answer_citing_what_it_read_comes_with_the_citation(kit) -> Non
             airline="Monsoon Air",
             fare="Saver",
         ),
-        lambda m: say(f"Only taxes are refunded [{last_tool_result(m)['sections'][0]['id']}]."),
+        cite_the_refund_rule,
     )
 
     reply = await agent.chat(session, "Can I get a refund on a Monsoon Air Saver ticket?")
@@ -133,6 +141,24 @@ async def test_an_answer_citing_what_it_read_comes_with_the_citation(kit) -> Non
         )
     ]
     assert reply.stopped is None
+
+
+async def test_several_ids_in_one_bracket_are_all_checked(kit) -> None:
+    # Gemini 3.5 Flash-Lite wrote "[a#x, b#y]" in the exam; the guard used to see no citation.
+    session = kit.sessions.create()
+    session.retrieved["disruptions#flight-cancelled-by-the-airline"] = "Disruptions > Cancelled"
+    agent, _ = scripted(
+        kit,
+        say(
+            "A full refund [disruptions#flight-cancelled-by-the-airline, "
+            "monsoon-air-saver#cancellation-and-refunds]."
+        ),
+    )
+
+    reply = await agent.chat(session, "Can I get a refund on a Monsoon Air Saver ticket?")
+
+    assert reply.text == BLOCKED
+    assert reply.stopped == "unsupported citation: monsoon-air-saver#cancellation-and-refunds"
 
 
 async def test_a_model_that_never_finishes_is_stopped(kit) -> None:
@@ -232,3 +258,29 @@ def test_old_turns_are_dropped_without_splitting_a_tool_call() -> None:
 
     assert len(messages) > MAX_HISTORY
     assert kept == latest  # starts at a traveller message, never at an orphaned tool result
+
+
+async def test_card_numbers_never_reach_the_model(kit) -> None:
+    session = kit.sessions.create()
+    agent, model = scripted(kit, say("Please press Confirm to pay; never share cards here."))
+
+    await agent.chat(session, "Use my card 4111 1111 1111 1111, CVV 123, exp 12/29.")
+
+    sent = json.dumps(model.calls)
+    assert "4111" not in sent and "123" not in sent
+    assert "[card number removed], [card code removed], exp 12/29" in session.messages[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("4111-1111-1111-1111", False),  # a test Visa number, passes the Luhn check
+        ("5555555555554444", False),
+        ("ticket 0123456789012", True),  # 13 digits: a TripPilot ticket number
+        ("order 1234 5678 9012 3456", True),  # 16 digits that fail the Luhn check
+        ("hold 8d1f4c2a99990000111122223333abcd", True),  # digits inside a hex id
+        ("call +91 98450 12345 about seats 12A and 12B", True),
+    ],
+)
+def test_redacts_only_what_looks_like_a_card(text: str, kept: bool) -> None:
+    assert (redact_card_numbers(text) == text) is kept
