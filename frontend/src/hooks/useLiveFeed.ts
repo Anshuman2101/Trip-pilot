@@ -8,6 +8,8 @@ export interface LiveFeed<S> {
   error: string | null
 }
 
+const RETRY_MS = 3000 // the same wait the server asks EventSource for
+
 /**
  * A snapshot plus live changes (lib/live.ts): opens the SSE stream, then loads the snapshot, again
  * after every reconnection. Closes the stream once `done` says nothing more will change: a browser
@@ -28,34 +30,51 @@ export function useLiveFeed<S, C>(
 
   useEffect(() => {
     if (finished) return
-    const source = new EventSource(streamUrl)
+    let source: EventSource
+    let timer: ReturnType<typeof setTimeout> | undefined
     let connection = 0
     let closed = false
-    source.onopen = () => {
-      const current = ++connection
-      setConnected(true)
-      dispatch({ type: 'connected' })
-      getJson<S>(snapshotUrl).then(
-        (state) => {
-          if (closed || current !== connection) return // a newer connection loads its own snapshot
-          setError(null)
-          dispatch({ type: 'snapshot', state })
-        },
-        (e: unknown) => {
-          if (!closed && current === connection) setError(errorText(e))
-        },
-      )
-    }
-    source.onerror = () => {
+
+    function reopenLater() {
+      source.close()
       setConnected(false)
-      // While CONNECTING the browser retries by itself; CLOSED means the server refused the stream.
-      if (source.readyState === EventSource.CLOSED) setError('Live updates stopped. Reload the page to try again.')
+      clearTimeout(timer)
+      timer = setTimeout(open, RETRY_MS)
     }
-    source.addEventListener(eventName, (event: MessageEvent<string>) => {
-      dispatch({ type: 'change', change: JSON.parse(event.data) as C })
-    })
+
+    function open() {
+      source = new EventSource(streamUrl)
+      source.onopen = () => {
+        const current = ++connection
+        setConnected(true)
+        dispatch({ type: 'connected' })
+        getJson<S>(snapshotUrl).then(
+          (state) => {
+            if (closed || current !== connection) return // a newer connection loads its own snapshot
+            setError(null)
+            dispatch({ type: 'snapshot', state })
+          },
+          (e: unknown) => {
+            if (closed || current !== connection) return
+            setError(errorText(e))
+            reopenLater()
+          },
+        )
+      }
+      source.onerror = () => {
+        setConnected(false)
+        // EventSource retries a dropped stream by itself, but gives up after an HTTP error such as 504.
+        if (source.readyState === EventSource.CLOSED) reopenLater()
+      }
+      source.addEventListener(eventName, (event: MessageEvent<string>) => {
+        dispatch({ type: 'change', change: JSON.parse(event.data) as C })
+      })
+    }
+
+    open()
     return () => {
       closed = true
+      clearTimeout(timer)
       source.close()
     }
   }, [streamUrl, snapshotUrl, eventName, finished])

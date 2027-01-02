@@ -6,6 +6,7 @@ Run from the repository root, with the stack up and two copies of live:
 
 import subprocess
 import time
+import urllib.error
 
 from smoke import (
     STREAMS,
@@ -72,6 +73,24 @@ def kafka_down(flight_id: str) -> None:
     )
 
 
+def reopen_like_the_page(flight_id: str, timeout: float = 30) -> tuple[object, int]:
+    """A new stream, trying again every 3 s after a 502 or 504. Returns it and the refusals.
+
+    nginx can answer 504 although another copy is healthy: when Docker's DNS drops the dead copy
+    while nginx still waits for it, nginx has one copy left in its list and tries no other.
+    """
+    deadline = time.monotonic() + timeout
+    refusals = 0
+    while True:
+        try:
+            return open_stream(flight_id), refusals
+        except urllib.error.HTTPError as error:
+            if error.code not in (502, 504) or time.monotonic() > deadline:
+                raise
+            refusals += 1
+            time.sleep(3)
+
+
 def live_copy_killed(flight_id: str) -> None:
     streams = [open_stream(flight_id) for _ in range(STREAMS)]
     victim = compose("ps", "--quiet", "live").split()[0]
@@ -79,8 +98,10 @@ def live_copy_killed(flight_id: str) -> None:
     for stream in streams:
         stream.close()
     started = time.monotonic()
-    streams = [open_stream(flight_id) for _ in range(STREAMS)]
-    reopened = time.monotonic() - started
+    reopened = [reopen_like_the_page(flight_id) for _ in range(STREAMS)]
+    seconds = time.monotonic() - started
+    streams = [stream for stream, _ in reopened]
+    refusals = sum(count for _, count in reopened)
     seat = free_seats(flight_id)[0]
     hold = post("/holds", {"flight_id": flight_id, "seats": [seat]})
     earlier = [len(wait_for_held(stream, seat)) for stream in streams]
@@ -89,7 +110,7 @@ def live_copy_killed(flight_id: str) -> None:
     assert call("DELETE", f"/holds/{hold['hold_id']}")[0] == 204
     report(
         "one live copy killed",
-        f"{STREAMS} streams reopened in {reopened:.1f} s, all live; "
+        f"{STREAMS} streams reopened in {seconds:.1f} s ({refusals} refused first), all live; "
         f"delayed changes each saw first: {earlier}",
     )
 
