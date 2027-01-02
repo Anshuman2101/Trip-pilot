@@ -1632,16 +1632,17 @@ npm run dev            # http://localhost:5173, reloads on save, API calls go to
   </table>
 
   <h2>Break it: measured in CI</h2>
-  <p>After every push, CI starts the stack with two copies of live and runs these drills. Results of run 21, on 2 January 2027:</p>
+  <p>After every push, CI starts the stack with two copies of live and runs these drills. Results of run 24, on 2 January 2027:</p>
   <table>
     <tr><th>Drill</th><th>What happened</th></tr>
     <tr><td>Payment is stopped, then a seat is booked</td><td>The booking was accepted and stayed PENDING. By the time payment was healthy again, it was CONFIRMED.</td></tr>
-    <tr><td>Kafka is stopped, then a seat is booked</td><td>Hold and booking were accepted in <b>0.01 s</b>: the command waited in the outbox. CONFIRMED by the time Kafka was healthy again.</td></tr>
-    <tr><td>One of the two live copies is killed</td><td>4 streams reopened in <b>2.0 s</b>, all receiving events. That is nginx's 2 s limit for connecting to a copy that is gone.</td></tr>
+    <tr><td>Kafka is stopped, then a seat is booked</td><td>Hold and booking were accepted in <b>0.02 s</b>: the command waited in the outbox. CONFIRMED by the time Kafka was healthy again.</td></tr>
+    <tr><td>One of the two live copies is killed</td><td>4 streams were open again in <b>5.0 s</b>, all receiving events. One was first refused with an error, and a second try 3 s later worked.</td></tr>
     <tr><td>Everything is removed and started again, with a booking halfway</td><td>CONFIRMED by the time the stack was healthy.</td></tr>
   </table>
   <div data-flow="stack-drills"></div>
   <div class="callout"><b>A problem found while writing the last drill</b>Kafka's image keeps its log inside the container by default, so <code>docker compose down</code> would delete it. A booking whose command was already marked "sent" in the outbox, but not yet handled, would then stay PENDING for good. So Kafka's log is now on a volume, like PostgreSQL's data. The outbox protects the way <i>to</i> Kafka; after that, Kafka must keep its promise.</div>
+  <div class="callout"><b>A bug the drills found in the web app</b>The drills passed once, then failed twice. After a live copy died, nginx sometimes answered <b>504</b> although the other copy was healthy. The browser's <span class="t" data-t="eventsource">EventSource</span> reconnects after a dropped connection, but gives up after an HTTP error, so that page would have had no live updates until a reload. Now the page opens a new stream every 3 s until one works. Checked in a browser: four 504 answers in a row, then live again by itself. The lesson: one green run doesn't prove a recovery; run the drill on every push.</div>
 
   <h2>Running it</h2>
 <pre>docker compose up --build --wait          # from the repository root; then open http://localhost:8000
@@ -3739,7 +3740,7 @@ Object.assign(FLOWS, {
 TERMS.push(
   { id: 'eventsource', name: 'EventSource', cat: 'Web', step: '4a',
     short: 'The browser\'s built-in SSE client: opens the stream, parses it, and reconnects by itself.',
-    plain: 'It can only send GET requests without a body, so the chat, a POST, reads its streamed answer with <code>fetch</code> and TripPilot\'s own small parser. It reconnects after a drop, but not after an HTTP error answer: then it stops, and the page says "Live updates stopped".',
+    plain: 'It can only send GET requests without a body, so the chat, a POST, reads its streamed answer with <code>fetch</code> and TripPilot\'s own small parser. It reconnects after a drop, but gives up after an HTTP error answer, so the page then opens a new stream itself, every 3 s (added in Step 4b).',
     where: `${gh('frontend/src/hooks/useLiveFeed.ts')}; the parser for the chat in ${gh('frontend/src/lib/sse.ts')}.`,
     related: ['sse', 'connection-limit'] },
   { id: 'broadcast-listener', name: 'Broadcast listener (listen)', cat: 'Messaging', step: '4a',
@@ -3787,7 +3788,7 @@ TERMS.push(
 </script>
 
 <script>
-/* ---------- Step 4b data. Results come from CI run 21 of 2 January 2027. ---------- */
+/* ---------- Step 4b data. Results come from CI run 24 of 2 January 2027. ---------- */
 Object.assign(DIAGRAMS, {
 'stack': `flowchart LR
   B["Browser<br/>localhost:8000"] --> N["nginx<br/>one address"]
@@ -3873,7 +3874,7 @@ Object.assign(FLOWS, {
     kafka: {
       label: 'Kafka is down', intro: 'docker compose stop kafka, then book a seat.',
       steps: [
-        { f: 'you', t: 'bk', m: 'POST /holds, POST /bookings', s: 'PENDING', d: 'Measured: both accepted in 0.01 s. Neither waits for Kafka.' },
+        { f: 'you', t: 'bk', m: 'POST /holds, POST /bookings', s: 'PENDING', d: 'Measured: both accepted in 0.02 s. Neither waits for Kafka.' },
         { f: 'bk', t: 'bk', m: 'the command is saved in the outbox', d: `Same transaction as the booking: the ${T('outbox', 'outbox')}.`, data: ['outbox: AuthorizePayment (not sent)'], code: 'services/booking/src/trippilot_booking/outbox.py' },
         { f: 'bk', t: 'k', k: 'async', m: 'the relay can\'t send; it tries again' },
         { f: 'k', t: 'k', m: 'Kafka starts again' },
@@ -3885,7 +3886,8 @@ Object.assign(FLOWS, {
       label: 'A live copy dies', intro: 'docker kill on one of the two copies of live, while 4 streams are open.',
       steps: [
         { f: 'live', t: 'you', k: 'reply', m: 'streams on the dead copy break' },
-        { f: 'you', t: 'live', m: 'GET /live/flights/… again', d: 'A browser does this by itself. nginx gives up on the dead copy after 2 s and uses the other one. Measured: 4 streams open again in 2.0 s.', code: 'deploy/nginx.conf' },
+        { f: 'you', t: 'live', m: 'GET /live/flights/… again', d: 'nginx gives up on the dead copy after 2 s. Usually it then uses the other one; sometimes it answers 504.', code: 'deploy/nginx.conf' },
+        { f: 'you', t: 'live', m: 'refused? try again after 3 s', d: 'EventSource gives up after an HTTP error, so the page opens a new stream itself. Measured: 4 streams open again in 5.0 s, one of them refused first.', code: 'frontend/src/hooks/useLiveFeed.ts' },
         { f: 'bk', t: 'k', k: 'async', m: 'SeatsChanged: held' },
         { f: 'k', t: 'live', k: 'async', m: 'the remaining copy gets every event', prev: 'Step 4a\'s listen(): no copy owns a part of the events.' },
         { f: 'live', t: 'you', k: 'async', m: 'all 4 streams see the seat held' },
