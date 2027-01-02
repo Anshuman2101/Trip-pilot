@@ -5,6 +5,7 @@
 -e services/payment
 -e services/ticketing
 -e services/agent
+-e services/live
 -e simulator
 -e apps/monolith
 -e exam

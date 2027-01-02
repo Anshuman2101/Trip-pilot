@@ -26,7 +26,7 @@ async def test_hold_is_all_or_nothing(redis: Redis) -> None:
         await holds.hold(FLIGHT, ["14A", "14B", "14C"], idempotency_key="key-2", fingerprint="b")
 
     assert error.value.seats == ["14B"]
-    assert await holds.held_seats(FLIGHT, ["14A", "14B", "14C"]) == {"14B"}
+    assert set(await holds.held_seats(FLIGHT, ["14A", "14B", "14C"])) == {"14B"}
 
 
 async def test_retry_with_the_same_key_returns_the_same_hold(redis: Redis) -> None:
@@ -63,7 +63,7 @@ async def test_hold_expires_after_its_ttl(redis: Redis) -> None:
     await asyncio.sleep(0.3)
 
     assert await holds.get(hold.hold_id) is None
-    assert await holds.held_seats(FLIGHT, ["14A"]) == set()
+    assert await holds.held_seats(FLIGHT, ["14A"]) == {}
 
 
 async def test_late_release_does_not_free_a_seat_someone_else_now_holds(redis: Redis) -> None:
@@ -76,5 +76,5 @@ async def test_late_release_does_not_free_a_seat_someone_else_now_holds(redis: R
 
     await slow_user.release(expired)
 
-    assert await slow_user.held_seats(FLIGHT, ["14A"]) == {"14A"}
+    assert set(await slow_user.held_seats(FLIGHT, ["14A"])) == {"14A"}
     assert await slow_user.get(current.hold_id) == current

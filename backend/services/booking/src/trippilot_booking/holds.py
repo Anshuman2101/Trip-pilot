@@ -112,9 +112,25 @@ class RedisSeatHolds:
         keys = [_hold_key(hold.hold_id), *(_seat_key(hold.flight_id, s) for s in hold.seats)]
         await self._release_script(keys=keys, args=[hold.hold_id])
 
-    async def held_seats(self, flight_id: str, seats: Sequence[str]) -> set[str]:
-        values = await self._redis.mget([_seat_key(flight_id, seat) for seat in seats])
-        return {seat for seat, holder in zip(seats, values, strict=True) if holder}
+    async def held_seats(self, flight_id: str, seats: Sequence[str]) -> dict[str, datetime]:
+        """The held ones among ``seats``, each with the time its hold ends."""
+        keys = [_seat_key(flight_id, seat) for seat in seats]
+        values = await self._redis.mget(keys)
+        held = [
+            (seat, key) for seat, key, holder in zip(seats, keys, values, strict=True) if holder
+        ]
+        if not held:
+            return {}
+        async with self._redis.pipeline(transaction=False) as pipe:
+            for _, key in held:
+                pipe.pttl(key)
+            ttls = await pipe.execute()
+        now = datetime.now(UTC)
+        return {
+            seat: now + timedelta(milliseconds=ttl)
+            for (seat, _), ttl in zip(held, ttls, strict=True)
+            if ttl > 0  # -2: it expired between the two reads
+        }
 
 
 def _encode(hold: Hold) -> str:

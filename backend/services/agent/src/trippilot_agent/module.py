@@ -1,15 +1,20 @@
 """Wires the agent service into an app: fare-rule search, the chat agent, the traveller's
 confirmation, and TripPilot's read-only MCP server for outside AI clients (at /mcp/)."""
 
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from datetime import datetime
 from typing import Annotated, Any
 
 import httpx2 as httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from trippilot_agent.agent import Agent, Reply
+from trippilot_agent.agent import Agent, Reply, Step
 from trippilot_agent.approvals import ApprovalError, confirm
 from trippilot_agent.booking_api import BookingApi
 from trippilot_agent.fare_rules.documents import load_chunks
@@ -17,9 +22,11 @@ from trippilot_agent.fare_rules.embeddings import Embedder
 from trippilot_agent.fare_rules.search import FareRuleSearch, Method
 from trippilot_agent.fare_rules.stores import RuleStore, Scope
 from trippilot_agent.llm import ChatModel, LlmError
-from trippilot_agent.sessions import Sessions
+from trippilot_agent.sessions import Session, Sessions
 from trippilot_agent.tools import build_tool_servers
 from trippilot_common.events import EventBus
+
+logger = logging.getLogger(__name__)
 
 
 class AgentModule:
@@ -39,6 +46,7 @@ class AgentModule:
         self.model = model
         self._booking_url = booking_url
         self.sessions = Sessions()
+        self.chats: set[asyncio.Task[None]] = set()  # streamed chats still running
         self._running = AsyncExitStack()
 
     def register(self, app: FastAPI, bus: EventBus) -> None:
@@ -64,6 +72,7 @@ class AgentModule:
         await self._running.enter_async_context(self.public_tools.session_manager.run())
 
     async def stop(self) -> None:
+        await asyncio.gather(*self.chats, return_exceptions=True)
         await self._running.aclose()
         await self.booking.aclose()
         if (close := getattr(self.model, "aclose", None)) is not None:
@@ -169,8 +178,7 @@ class ConfirmIn(BaseModel):
 def _agent_router(module: AgentModule) -> APIRouter:
     router = APIRouter(tags=["agent"])
 
-    @router.post("/agent/chat")
-    async def chat(request: ChatIn) -> ChatOut:
+    def start_chat(request: ChatIn) -> tuple[Agent, Session]:
         if module.agent is None:
             raise HTTPException(
                 503,
@@ -183,11 +191,57 @@ def _agent_router(module: AgentModule) -> APIRouter:
             raise HTTPException(404, "Unknown chat session: start a new one without session_id.")
         if request.budget_inr is not None:
             session.budget_inr = request.budget_inr
+        return module.agent, session
+
+    @router.post("/agent/chat")
+    async def chat(request: ChatIn) -> ChatOut:
+        agent, session = start_chat(request)
         try:
-            reply = await module.agent.chat(session, request.message)
+            reply = await agent.chat(session, request.message)
         except LlmError as error:
             raise HTTPException(502, f"The language model failed: {error}") from error
         return _chat_out(session.session_id, reply)
+
+    @router.post("/agent/chat/stream", response_class=StreamingResponse)
+    async def chat_stream(request: ChatIn) -> StreamingResponse:
+        """The same chat, streamed as server-sent events: `session` first, then a `step` after
+        each tool call, then `reply` (the same body as /agent/chat) or `error`."""
+        agent, session = start_chat(request)
+        updates: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue()
+
+        async def on_step(step: Step) -> None:
+            await updates.put(("step", _step_out(step).model_dump(mode="json")))
+
+        async def run() -> None:
+            try:
+                reply = await agent.chat(session, request.message, on_step=on_step)
+                out = _chat_out(session.session_id, reply)
+                await updates.put(("reply", out.model_dump(mode="json")))
+            except LlmError as error:
+                detail = f"The language model failed: {error}"
+                await updates.put(("error", {"status": 502, "detail": detail}))
+            except Exception:
+                logger.exception("chat failed")
+                await updates.put(("error", {"status": 500, "detail": "The assistant failed."}))
+
+        # Not tied to the response: if the browser leaves, the chat still finishes and is kept.
+        task = asyncio.create_task(run())
+        module.chats.add(task)
+        task.add_done_callback(module.chats.discard)
+
+        async def events() -> AsyncIterator[str]:
+            yield _sse("session", {"session_id": session.session_id})
+            while True:
+                name, data = await updates.get()
+                yield _sse(name, data)
+                if name != "step":
+                    return
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @router.post("/agent/proposals/{proposal_id}/confirm", status_code=201)
     async def confirm_proposal(proposal_id: str, request: ConfirmIn) -> dict[str, Any]:
@@ -200,6 +254,14 @@ def _agent_router(module: AgentModule) -> APIRouter:
             raise HTTPException(error.status_code, error.detail) from error
 
     return router
+
+
+def _step_out(step: Step) -> StepOut:
+    return StepOut(tool=step.tool, arguments=step.arguments, ok=step.ok, result=step.result)
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 def _chat_out(session_id: str, reply: Reply) -> ChatOut:
@@ -218,10 +280,7 @@ def _chat_out(session_id: str, reply: Reply) -> ChatOut:
             for p in reply.proposals
         ],
         citations=[CitationOut(id=i, citation=c) for i, c in reply.citations],
-        steps=[
-            StepOut(tool=s.tool, arguments=s.arguments, ok=s.ok, result=s.result)
-            for s in reply.steps
-        ],
+        steps=[_step_out(s) for s in reply.steps],
         usage=UsageOut(
             model_calls=reply.usage.model_calls,
             tool_calls=reply.usage.tool_calls,

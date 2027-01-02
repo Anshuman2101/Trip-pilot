@@ -15,11 +15,13 @@ from trippilot_common.contracts import (
     BookingCancelled,
     BookingConfirmed,
     CapturePayment,
+    Contract,
     IssueTicket,
     Message,
     PaymentAuthorized,
     PaymentCaptured,
     PaymentDeclined,
+    SeatsChanged,
     TicketFailed,
     TicketIssued,
     VoidPayment,
@@ -50,7 +52,7 @@ class BookingSaga:
         if next_messages:
             self._on_outbox_write()
 
-    async def _step(self, session: AsyncSession, message: Message | None) -> list[Message]:
+    async def _step(self, session: AsyncSession, message: Contract | None) -> list[Contract]:
         match message:
             case PaymentAuthorized(booking_id=booking_id):
                 if booking := await _move(session, booking_id, PENDING, PAYMENT_AUTHORIZED):
@@ -104,10 +106,15 @@ async def _cancel(
     expected: BookingStatus,
     reason: str,
     undo: Sequence[Message] = (),
-) -> list[Message]:
-    if not await _move(
+) -> list[Contract]:
+    booking = await _move(
         session, booking_id, expected, BookingStatus.CANCELLED, cancel_reason=reason
-    ):
+    )
+    if booking is None:
         return []
     await session.execute(delete(BookedSeat).where(BookedSeat.booking_id == booking_id))
-    return [*undo, BookingCancelled(booking_id=booking_id, reason=reason)]
+    return [
+        *undo,
+        BookingCancelled(booking_id=booking_id, reason=reason),
+        SeatsChanged(flight_id=booking.flight_id, seats=booking.seat_nos, status="free"),
+    ]

@@ -34,3 +34,15 @@ async def deliver(event: Event, handler: Handler, retry_delays: Sequence[float])
             if attempt < attempts:
                 await asyncio.sleep(retry_delays[attempt - 1])
     return False
+
+
+def at_most_once(handler: Handler) -> Handler:
+    """For listeners: a failure is logged and the event dropped, never retried."""
+
+    async def handle(event: Event) -> None:
+        try:
+            await handler(event)
+        except Exception:
+            logger.exception("listener failed on %s %s", event.type, event.event_id)
+
+    return handle

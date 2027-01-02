@@ -11,7 +11,12 @@ from collections.abc import Sequence
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
-from trippilot_common.adapters.delivery import RETRY_DELAYS, dead_letter_topic, deliver
+from trippilot_common.adapters.delivery import (
+    RETRY_DELAYS,
+    at_most_once,
+    dead_letter_topic,
+    deliver,
+)
 from trippilot_common.events import Event, Handler
 
 logger = logging.getLogger(__name__)
@@ -33,6 +38,7 @@ class KafkaEventBus:
         self._partitions = partitions
         self._retry_delays = retry_delays
         self._handlers: dict[str, dict[str, Handler]] = {}  # group -> topic -> handler
+        self._listeners: dict[str, list[Handler]] = {}  # topic -> handlers
         self._producer: AIOKafkaProducer | None = None
         self._consumers: list[AIOKafkaConsumer] = []
         self._tasks: list[asyncio.Task[None]] = []
@@ -45,6 +51,11 @@ class KafkaEventBus:
             raise ValueError(f"group {group!r} is already subscribed to topic {topic!r}")
         handlers[topic] = handler
 
+    def listen(self, topic: str, handler: Handler) -> None:
+        if self._producer is not None:
+            raise RuntimeError("listen before start(): consumers are created at start")
+        self._listeners.setdefault(topic, []).append(at_most_once(handler))
+
     async def publish(self, topic: str, event: Event) -> None:
         if self._producer is None:
             raise RuntimeError("the Kafka bus is not started")
@@ -56,7 +67,9 @@ class KafkaEventBus:
         if self._producer is not None:
             return
         topics = {topic for handlers in self._handlers.values() for topic in handlers}
-        await self._create_topics(topics | {dead_letter_topic(t) for t in topics})
+        await self._create_topics(
+            topics | {dead_letter_topic(t) for t in topics} | set(self._listeners)
+        )
         # Idempotent producer: a retried send can't be written twice or overtake a later one.
         producer = AIOKafkaProducer(
             bootstrap_servers=self._servers, enable_idempotence=True, acks="all"
@@ -76,6 +89,20 @@ class KafkaEventBus:
             self._tasks.append(
                 asyncio.create_task(self._consume(consumer, handlers), name=f"kafka:{group}")
             )
+        if self._listeners:
+            # No group: this consumer gets every partition, from the newest message on, and
+            # commits nothing. Every process listening gets every event: a broadcast.
+            listener = AIOKafkaConsumer(
+                *(self._prefix + topic for topic in self._listeners),
+                bootstrap_servers=self._servers,
+                group_id=None,
+                enable_auto_commit=False,
+                auto_offset_reset="latest",
+            )
+            await listener.start()
+            await _pin_to_end(listener)
+            self._consumers.append(listener)
+            self._tasks.append(asyncio.create_task(self._listen(listener), name="kafka:listen"))
 
     async def stop(self) -> None:
         for task in self._tasks:
@@ -101,6 +128,16 @@ class KafkaEventBus:
                 consumer.seek(partition, record.offset)
                 await asyncio.sleep(1)
 
+    async def _listen(self, consumer: AIOKafkaConsumer) -> None:
+        async for record in consumer:
+            try:
+                event = Event.model_validate_json(record.value)
+            except ValueError:
+                logger.warning("skipped an unreadable event on %s", record.topic)
+                continue
+            for handler in self._listeners[record.topic.removeprefix(self._prefix)]:
+                await handler(event)
+
     async def _create_topics(self, topics: set[str]) -> None:
         admin = AIOKafkaAdminClient(bootstrap_servers=self._servers)
         await admin.start()
@@ -113,3 +150,12 @@ class KafkaEventBus:
                 )
         finally:
             await admin.close()
+
+
+async def _pin_to_end(consumer: AIOKafkaConsumer, timeout: float = 30) -> None:
+    """Fix each partition's position now, so "from now on" starts when start() returns."""
+    async with asyncio.timeout(timeout):
+        while not consumer.assignment():
+            await asyncio.sleep(0.05)
+        for partition in consumer.assignment():
+            await consumer.position(partition)

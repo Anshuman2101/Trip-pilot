@@ -8,7 +8,7 @@ from fastapi import FastAPI
 
 from trippilot_agent.fare_rules.embeddings import HashingEmbedder
 from trippilot_agent.fare_rules.stores import InMemoryRuleStore
-from trippilot_agent.llm import ChatModel, LlmError, ScriptedModel, say
+from trippilot_agent.llm import ChatModel, LlmError, ScriptedModel, call, say
 from trippilot_agent.module import AgentModule
 from trippilot_common.adapters.memory_bus import InMemoryEventBus
 
@@ -103,6 +103,50 @@ async def test_chat_input_is_bounded() -> None:
         budget = await client.post("/agent/chat", json={"message": "Hi", "budget_inr": 0})
 
     assert (long.status_code, budget.status_code) == (422, 422)
+
+
+async def test_a_streamed_chat_sends_each_step_then_the_reply() -> None:
+    model = ScriptedModel(
+        [
+            call("search_fare_rules", question="checked bag allowance"),
+            call("search_fare_rules", question="cabin bag size"),
+            say("Here is what the rules say."),
+        ]
+    )
+    async with serve(model) as client:
+        response = await client.post("/agent/chat/stream", json={"message": "Bags?"})
+
+    events = sse_events(response.text)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert [name for name, _ in events] == ["session", "step", "step", "reply"]
+    assert events[1][1]["tool"] == "search_fare_rules" and events[1][1]["ok"] is True
+    assert events[3][1]["reply"] == "Here is what the rules say."
+    assert events[3][1]["session_id"] == events[0][1]["session_id"]
+
+
+async def test_a_streamed_chat_reports_a_model_failure_as_an_event() -> None:
+    def quota_exceeded(_: Any) -> Any:
+        raise LlmError("model provider answered 429: quota exceeded")
+
+    async with serve(ScriptedModel([quota_exceeded])) as client:
+        response = await client.post("/agent/chat/stream", json={"message": "Hi"})
+        missing = await client.post(
+            "/agent/chat/stream", json={"message": "Hi", "session_id": "nope"}
+        )
+
+    name, data = sse_events(response.text)[-1]
+    assert response.status_code == 200  # the stream had started: the error travels inside it
+    assert (name, data["status"]) == ("error", 502)
+    assert "quota exceeded" in data["detail"]
+    assert missing.status_code == 404  # checked before the stream starts
+
+
+def sse_events(text: str) -> list[tuple[str, dict[str, Any]]]:
+    events = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        events.append((fields["event"], json.loads(fields["data"])))
+    return events
 
 
 async def test_confirming_an_unknown_proposal_is_404() -> None:

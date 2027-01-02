@@ -70,6 +70,38 @@ async def test_every_consumer_group_receives_every_event(make_bus: MakeBus) -> N
     await eventually(lambda: payments == [1] and notifications == [1])
 
 
+async def test_every_listener_receives_every_event_in_order(make_bus: MakeBus) -> None:
+    bus = make_bus()
+    first: list[int] = []
+    second: list[int] = []
+    bus.listen("seats", recorder(first))
+    bus.listen("seats", recorder(second))
+    await bus.start()
+
+    for n in range(5):
+        await bus.publish("seats", make_event(n, key="TP105-20270108"))
+
+    await eventually(lambda: first == second == [0, 1, 2, 3, 4])
+
+
+async def test_a_failing_listener_drops_the_event_and_keeps_listening(make_bus: MakeBus) -> None:
+    bus = make_bus()
+    seen: list[int] = []
+
+    async def fails_on_one(event: Event) -> None:
+        if event.payload["n"] == 1:
+            raise ValueError("a browser went away")
+        seen.append(event.payload["n"])
+
+    bus.listen("seats", fails_on_one)
+    await bus.start()
+
+    for n in range(3):
+        await bus.publish("seats", make_event(n))
+
+    await eventually(lambda: seen == [0, 2])
+
+
 async def test_events_with_the_same_key_arrive_in_order(make_bus: MakeBus) -> None:
     bus = make_bus()
     seen: list[int] = []

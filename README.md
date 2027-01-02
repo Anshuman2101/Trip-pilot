@@ -6,10 +6,11 @@
 > An AI agent searches flights, holds a seat and books it after you confirm.
 > Underneath, an event-driven booking system that never double-books, even under a flash-sale load.
 
-> **Status:** Step 3 of 4, done. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent works: it searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms. A 20-scenario exam measures it on a real model. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: the web app and containers.
+> **Status:** Step 4a done. Search, atomic seat holds, idempotent bookings and the booking saga (payment + ticketing over Kafka, with an outbox and compensation) work, exercised by a traffic simulator and a k6 flash-sale test. The AI agent searches, holds seats and proposes a booking through MCP tools, answers fare-rule questions with citations, and books only when the traveller confirms; a 20-scenario exam measures it on a real model. A React web app, served by the backend, shows it all live: seat maps, booking outcomes and the agent's steps, pushed over server-sent events. Tested on SQLite + fakeredis + an in-memory bus locally, and on real PostgreSQL (pgvector) + Redis + Kafka in CI. Next: containers (Docker Compose).
 
 ## Highlights
 
+- **A live web app** (built): search, a seat map where other travellers' holds and bookings appear as they happen, checkout, the booking's outcome the moment the saga decides it, and a chat that shows each of the agent's tool calls as it makes them. Updates are pushed over server-sent events; every copy of the live service reads every event (a broadcast, not a consumer group), and a page reloads its snapshot after any reconnection, so a missed event can't leave it wrong ([ADR-0012](docs/decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md)).
 - **Saga + outbox over Kafka** (built): booking → payment → ticketing, with automatic compensation when a step fails. No charge without a ticket: money is blocked first and taken only after ticketing.
 - **No double-booking under load** (built; benchmark numbers next): atomic Redis seat holds + database constraints. A k6 flash-sale test fails if any seat appears in two successful bookings, and runs in CI on every push.
 - **Runs with or without Docker** (built): the same code runs as one process (local mode) or as separate services on Kafka, Redis and PostgreSQL (full mode).
@@ -39,6 +40,21 @@ uvicorn trippilot_monolith.main:create_app --factory --reload
 ```
 
 Full setup on a fresh machine, including Docker: [docs/guides/00-setup.md](docs/guides/00-setup.md).
+
+### Use the web app
+
+Requires Node.js 22.12 or newer. Build it once; the backend then serves it on the same port as the API:
+
+```bash
+cd frontend
+npm ci
+npm run build          # writes frontend/dist, which the backend serves at /
+cd ../backend
+uvicorn trippilot_monolith.main:create_app --factory
+# open http://127.0.0.1:8000/
+```
+
+Search BLR to GOI, open a flight and pick seats. Open the same flight in a second tab and hold a seat in the first: it changes colour in the second at once. Pay with the declined test card to watch the saga cancel and free the seat everywhere. To work on the UI with instant reloads, keep the backend running and run `npm run dev` in `frontend/` (http://localhost:5173; API calls are forwarded to port 8000).
 
 ### Try it
 
@@ -137,18 +153,19 @@ It fails if a seat is sold twice or p99 latency exceeds the limit, and compares 
 ```
 backend/              Python: everything that runs on the server
   libs/common/        shared pieces: events, message contracts, event bus adapters (in-memory, Kafka)
-  services/           one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop)
+  services/           one package per service: booking, payment, ticketing, agent (fare rules, MCP tools, agent loop), live (SSE updates)
   apps/monolith/      local mode: every service in one process on the in-memory bus
   simulator/          traffic bots: simulated passengers using the public API
   exam/               the agent's exam: 20 scenarios on a real model, graded in code
   loadtest/           k6 flash-sale test
   tests/e2e/          whole-system tests through HTTP: the saga in both modes, busy traffic, the agent booking
   models/             downloaded embedding model (git-ignored, fetched and checksum-verified on first use)
+frontend/             the web app: React + TypeScript, built with Vite; served by the backend
 docs/                 interactive guide, architecture, decisions (ADRs), setup guides
-.github/workflows/    CI: lint and tests, the same tests on real infrastructure, a load-test run, the agent exam
+.github/workflows/    CI: lint and tests, the web app, the same tests on real infrastructure, a load-test run, the agent exam
 ```
 
-Why two folders in one repository, and why the backend will serve the web app: [ADR-0011](docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md).
+Why two folders in one repository, and why the backend serves the web app: [ADR-0011](docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md).
 
 ## License
 

@@ -11,6 +11,7 @@ import pytest
 
 from trippilot_common.contracts import (
     BOOKING_EVENTS,
+    INVENTORY_EVENTS,
     PAYMENT_COMMANDS,
     TICKETING_COMMANDS,
     Message,
@@ -110,6 +111,22 @@ async def test_declined_payment_cancels_and_frees_the_seats(booking, sent: list[
     assert cancelled["seats"] == ["14A"]
     assert await seat_status(booking.client, "14A") == "free"
     assert types(sent) == ["AuthorizePayment", "BookingCancelled"]
+
+
+async def test_a_cancellation_announces_the_seats_free_again(booking) -> None:
+    changes: list[Event] = []
+
+    async def record(event: Event) -> None:
+        changes.append(event)
+
+    booking.bus.listen(INVENTORY_EVENTS, record)
+    booking_id = await new_booking(booking.client, ["14A"])
+
+    await reply(booking, PaymentDeclined(booking_id=booking_id, reason="card declined"))
+
+    await eventually(lambda: [e.payload["status"] for e in changes] == ["held", "booked", "free"])
+    assert changes[-1].payload["seats"] == ["14A"]
+    assert changes[-1].key == FLIGHT
 
 
 async def test_ticket_failure_voids_the_payment_and_frees_the_seats(

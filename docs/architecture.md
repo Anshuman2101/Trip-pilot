@@ -14,7 +14,7 @@ flowchart TB
 
   subgraph EDGE["Edge"]
     GW["API Gateway<br/>TLS · JWT auth · rate limits"]
-    SSE["SSE gateway<br/>live steps · seats · prices"]
+    SSE["Live updates (SSE)<br/>seats · booking outcomes"]
   end
 
   subgraph CORE["Request services"]
@@ -68,7 +68,7 @@ flowchart TB
 
   AG -->|prompt + tools| LLM
   AG -->|tool calls| MCP
-  AG -.->|agent steps| SSE
+  AG -.->|agent steps, streamed| WEB
   MCP --> SR
   MCP --> BK
   MCP -->|fare-rule search| PG
@@ -86,7 +86,7 @@ flowchart TB
   K -.-> DIS
   K -.-> PRV
   K -.->|results| BK
-  K -.->|inventory.changed| SSE
+  K -.->|inventory.events · booking.events| SSE
   PAY -.-> K
   TKT -.-> K
 
@@ -112,7 +112,7 @@ flowchart LR
   BK["Booking service<br/>holds · idempotency · saga"]
   RD[("Redis<br/>seat holds · offers<br/>rate limits · cache")]
   PG[("PostgreSQL<br/>bookings · outbox<br/>fare rules + pgvector")]
-  SSE["SSE gateway<br/>live updates"]
+  SSE["Live updates (SSE)<br/>seats · booking outcomes"]
 
   WEB -->|REST| GW
   GW --> AG
@@ -126,8 +126,8 @@ flowchart LR
   SR --> RD
   BK -->|atomic seat hold| RD
   BK -->|booking + outbox| PG
-  AG -.->|agent steps| SSE
-  SSE -.->|steps · seats · prices| WEB
+  AG -.->|agent steps, streamed in the chat response| WEB
+  SSE -.->|seats · booking outcomes| WEB
 ```
 
 ### 2. Event backbone (asynchronous)
@@ -139,7 +139,7 @@ flowchart LR
   PAY["Payment - mock<br/>authorize · capture · refund"]
   TKT["Ticketing"]
   NOT["Notifications"]
-  SSE["SSE gateway → browser"]
+  SSE["Live service → browsers<br/>every copy listens to every event"]
   DIS["Disruption & rebooking<br/>Phase 2"]
   PRV["GDPR erasure<br/>Phase 2"]
   SIM["Simulator<br/>traffic bots · disruption injector"]
@@ -151,7 +151,7 @@ flowchart LR
   TKT -.->|results| K
   K -.->|results| BK
   K -.-> NOT
-  K -.->|inventory.changed| SSE
+  K -.->|inventory.events · booking.events| SSE
   K -.->|flight.status| DIS
   K -.-> PRV
   SIM -.->|flight.status| K
@@ -214,7 +214,7 @@ sequenceDiagram
   participant K as Kafka
   participant Y as Payment
   participant T as Ticketing
-  participant E as SSE gateway
+  participant E as Live service
 
   U->>W: clicks Confirm, enters card
   W->>A: POST /agent/proposals/{id}/confirm + payment token
@@ -235,13 +235,13 @@ sequenceDiagram
     Y-->>K: PaymentCaptured
     K->>B: CONFIRMED
     B-->>K: BookingConfirmed
-    K-->>E: booking.confirmed + inventory.changed
+    K-->>E: BookingConfirmed (booking.events)
     E-->>W: Booked! Seat 14A
   else payment declined
     Y-->>K: PaymentDeclined
     K->>B: CANCELLED, seat rows deleted
-    B-->>K: BookingCancelled
-    K-->>E: booking.cancelled
+    B-->>K: BookingCancelled + seats freed
+    K-->>E: BookingCancelled, SeatsChanged free
     E-->>W: Card declined, seat released
   else ticketing fails
     T-->>K: TicketFailed
@@ -287,7 +287,7 @@ Each mode has a small launcher that picks the adapters and starts the services:
 
 | Launcher | Runs | Adapters |
 |---|---|---|
-| `backend/apps/monolith` (`trippilot_monolith.main`) | booking, payment, ticketing and the agent in one process | in-memory bus, one SQLite file per service, fakeredis, in-memory vectors |
+| `backend/apps/monolith` (`trippilot_monolith.main`) | booking, payment, ticketing, the agent and live updates in one process; also serves the built web app at `/` | in-memory bus, one SQLite file per service, fakeredis, in-memory vectors |
 | `backend/services/<name>` (`trippilot_<name>.main`) | one service per process | Kafka, its own PostgreSQL database, Redis (booking), pgvector (agent); the agent calls booking over HTTP (`BOOKING_URL`) |
 
 Kafka topics, keyed by `booking_id`:
@@ -298,7 +298,8 @@ Kafka topics, keyed by `booking_id`:
 | `payment.events` | PaymentAuthorized, PaymentDeclined, PaymentCaptured, PaymentVoided | payment | booking |
 | `ticketing.commands` | IssueTicket | booking (outbox) | ticketing |
 | `ticketing.events` | TicketIssued, TicketFailed | ticketing | booking |
-| `booking.events` | BookingConfirmed, BookingCancelled | booking (outbox) | notifications, live updates (later) |
+| `booking.events` | BookingConfirmed, BookingCancelled | booking (outbox) | live (listen); notifications later |
+| `inventory.events` (keyed by flight) | SeatsChanged: seats, held/booked/free, when a hold ends | booking: holds and releases directly (best effort); booked and freed seats through the outbox | live (listen) |
 | `<topic>.dead-letter` | messages that failed 3 times | any consumer | operators |
 
 ## Status
@@ -315,4 +316,6 @@ Kafka topics, keyed by `booking_id`:
 | Fare-rule search (RAG retrieval): rule book, MiniLM embeddings, pgvector, retrieval evaluation | Done |
 | AI agent: MCP tools (read-only public server at `/mcp/`), guardrails in code, proposals the traveller confirms, any OpenAI-compatible model | Done |
 | Agent exam: 20 scenarios against a real model, graded in code, on demand in CI ([ADR-0010](decisions/0010-agent-exam-graded-in-code-gated-on-safety.md)); Ollama comparison guide | Done |
-| React UI, Docker Compose | Next |
+| Repository split into `backend/` and `frontend/`; the backend serves the web app ([ADR-0011](decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md)) | Done |
+| Web app (React): search, live seat map, checkout, live booking outcome, agent chat with streamed steps; live updates over SSE with broadcast listeners ([ADR-0012](decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md)) | Done |
+| Docker Compose (Step 4b) | Next |

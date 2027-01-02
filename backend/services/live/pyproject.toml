@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trippilot-live"
+version = "0.1.0"
+description = "Live updates for TripPilot's web app: seat maps and booking status over server-sent events"
+requires-python = ">=3.12"
+dependencies = [
+    "trippilot-common[kafka]",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trippilot_live"]

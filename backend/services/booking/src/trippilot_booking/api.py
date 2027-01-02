@@ -48,6 +48,7 @@ class SeatOut(BaseModel):
     seat_no: str
     type: str
     status: str
+    held_until: datetime | None = None  # a held seat is free again after this, unless booked
 
 
 class SeatMapOut(BaseModel):
@@ -136,11 +137,16 @@ def build_router(service: BookingService) -> APIRouter:
 
     @router.get("/flights/{flight_id}/seats")
     async def seat_map(flight_id: str) -> SeatMapOut:
-        flight, statuses = await service.seat_map(flight_id)
+        flight, statuses, held_until = await service.seat_map(flight_id)
         return SeatMapOut(
             flight_id=flight.flight_id,
             seats=[
-                SeatOut(seat_no=seat, type=seat_type(seat), status=status)
+                SeatOut(
+                    seat_no=seat,
+                    type=seat_type(seat),
+                    status=status,
+                    held_until=held_until.get(seat),
+                )
                 for seat, status in statuses.items()
             ],
         )

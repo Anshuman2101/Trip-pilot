@@ -236,7 +236,8 @@ tr.right td{background:var(--ok-soft)}
     <li><b>Hold seats</b> for 10 minutes while you pay, so two people can never buy the same seat, even in a flash sale.</li>
     <li><b>Pay and get a ticket</b> through three separate services (booking, payment, ticketing) that coordinate with events: either everything happens, or the booking is cancelled and nobody is charged.</li>
     <li><b>Answer fare questions</b> such as "can I get my money back?" from the airlines' rule book, with a citation, or say "not in the rules".</li>
-    <li><b>Next:</b> an AI agent that does all of this in a chat, but cannot book without your click.</li>
+    <li><b>Chat with an AI agent</b> that does all of this, but cannot book without your click.</li>
+    <li><b>Watch it live</b> in a web app: seats change colour as other people hold and book them, and a booking's outcome appears the moment it is decided.</li>
   </ul>
 
   <h2>Your learning path</h2>
@@ -256,7 +257,7 @@ tr.right td{background:var(--ok-soft)}
     <div class="card stat"><div class="num">0</div>double-booked seats in every test, simulation and load test</div>
     <div class="card stat"><div class="num">1 of 50</div>users wins when 50 race for the same seat</div>
     <div class="card stat"><div class="num">97%</div>of fare questions get the right rule section first (100% in the top 5)</div>
-    <div class="card stat"><div class="num">3</div>CI jobs on every push: tests, real-infrastructure tests, load test</div>
+    <div class="card stat"><div class="num">4</div>CI jobs on every push: tests, web app, real-infrastructure tests, load test</div>
   </div>
 </section>
 
@@ -538,17 +539,17 @@ tr.right td{background:var(--ok-soft)}
     <tr><td><code>payment.events</code></td><td>PaymentAuthorized, PaymentDeclined, PaymentCaptured, PaymentVoided</td><td>payment</td><td>booking</td></tr>
     <tr><td><code>ticketing.commands</code></td><td>IssueTicket</td><td>booking (outbox)</td><td>ticketing</td></tr>
     <tr><td><code>ticketing.events</code></td><td>TicketIssued, TicketFailed</td><td>ticketing</td><td>booking</td></tr>
-    <tr><td><code>booking.events</code></td><td>BookingConfirmed, BookingCancelled</td><td>booking (outbox)</td><td>notifications and live updates (later)</td></tr>
+    <tr><td><code>booking.events</code></td><td>BookingConfirmed, BookingCancelled</td><td>booking (outbox)</td><td>live updates (since Step 4a); notifications later</td></tr>
     <tr><td><code>&lt;topic&gt;.dead-letter</code></td><td>messages that failed 3 times</td><td>any consumer</td><td>people</td></tr>
   </table>
 
   <h3>Local mode and full mode</h3>
   <div class="diagram" data-diagram="full-mode"></div>
-  <p class="caption">Full mode: one process per service, with Kafka, PostgreSQL and Redis. Local mode runs the same packages in one process, with the in-memory bus in place of Kafka and one SQLite file per service. The saga steps are identical; only the bus differs. Packaging each process as a container comes in Step 4.</p>
+  <p class="caption">Full mode: one process per service, with Kafka, PostgreSQL and Redis. Local mode runs the same packages in one process, with the in-memory bus in place of Kafka and one SQLite file per service. The saga steps are identical; only the bus differs. Packaging each process as a container comes in Step 4b.</p>
 
   <h3>Where the event backbone is heading</h3>
   <div class="diagram" data-diagram="event-backbone"></div>
-  <p class="caption">Built now: booking, payment, ticketing and the dead-letter topics. Notifications, live updates (SSE), disruption handling and GDPR erasure will subscribe to the same topics later, without changing the saga.</p>
+  <p class="caption">Built now: booking, payment, ticketing and the dead-letter topics. Live updates (SSE) joined in Step 4a; notifications, disruption handling and GDPR erasure will subscribe to the same topics later, without changing the saga.</p>
 
   <h2>Why we did it this way</h2>
   <table>
@@ -1010,7 +1011,7 @@ POST /mcp/  with Host: attacker.example   ← 421 (DNS-rebinding protection)</pr
   <div class="diagram" data-diagram="agent-part1"></div>
   <h4>Part 2: the traveller confirms and the saga books it</h4>
   <div class="diagram" data-diagram="saga-part2"></div>
-  <p class="caption">After the first call, Part 2 is exactly Step 2a's saga. Live updates (SSE) come with the web app in Step 4; until then the app checks <code>GET /bookings/{id}</code>.</p>
+  <p class="caption">After the first call, Part 2 is exactly Step 2a's saga. Since Step 4a the web app hears the outcome live (SSE), instead of checking <code>GET /bookings/{id}</code>.</p>
 
   <h3>The API</h3>
   <table>
@@ -1293,13 +1294,13 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
 </section>
 
 <!-- ============================== ROADMAP ============================== -->
-<section class="page" id="roadmap" data-title="Roadmap: what comes later" data-nav="Roadmap" data-status="planned" data-summary="Step 4 (web app, containers), the personal-laptop session, and phases 2 and 3.">
+<section class="page" id="roadmap" data-title="Roadmap: what comes later" data-nav="Roadmap" data-status="planned" data-summary="Step 4b (containers), the personal-laptop session, and phases 2 and 3.">
   <div class="step-head"><span class="badge planned">Planned</span></div>
   <h1>Roadmap: what comes later</h1>
   <p class="lead">Each item gets a full page, with theory, flows and diagrams, when it is built.</p>
 
   <div class="grid">
-    <div class="card"><b>Step 4: web app and containers</b><p>A React web app (in <code>frontend/</code>, served by the backend: no separate deployment) with search, seat map and AI chat, and live seat updates (<span class="t" data-t="sse">SSE</span>). Dockerfiles and a <span class="t" data-t="docker">Docker Compose</span> file that starts everything, checked in CI.</p></div>
+    <div class="card"><b>Step 4b: containers</b><p>A Dockerfile per service and a <span class="t" data-t="docker">Docker Compose</span> file that starts everything (Kafka, PostgreSQL, Redis and the services), checked in CI. The backend's image is built in stages: Node builds the web app, and only its files go into the Python image, so there is no separate frontend deployment.</p></div>
     <div class="card"><b>Personal-laptop session</b><p>The full system with Docker Compose, k6 numbers in full mode, the agent evaluated with Ollama, and a demo recording.</p></div>
     <div class="card"><b>Phase 2: depth</b><p>A C++ <span class="t" data-t="grpc">gRPC</span> search and dynamic pricing engine; flight disruptions with agent-led rebooking; tracing with <span class="t" data-t="opentelemetry">OpenTelemetry and Grafana</span>; <span class="t" data-t="gdpr">GDPR erasure</span> across every service; PCI-style card tokenization.</p></div>
     <div class="card"><b>Phase 3: production polish</b><p><span class="t" data-t="kubernetes">Kubernetes with Helm, deployed by ArgoCD, on Azure created with Terraform</span>; security scanning in CI; an optional adapter for a real airline sandbox.</p></div>
@@ -1307,7 +1308,7 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
 
   <h2>The planned request path</h2>
   <div class="diagram" data-diagram="request-path"></div>
-  <p class="caption">The gateway (TLS, login with <span class="t" data-t="jwt">JWT</span>, rate limits), the search engine and SSE are planned. The agent, its MCP tools, the booking service, Redis and PostgreSQL are built.</p>
+  <p class="caption">The gateway (TLS, login with <span class="t" data-t="jwt">JWT</span>, rate limits) and the search engine are planned. The web app with live updates (<span class="t" data-t="sse">SSE</span>), the agent, its MCP tools, the booking service, Redis and PostgreSQL are built.</p>
 </section>
 
 <!-- ============================== FLOWS ============================== -->
@@ -1352,8 +1353,215 @@ python -m trippilot_exam --only injection,card-in-chat --json results.json
     <tr><td><a data-code="docs/decisions/0008-fare-rule-search-pgvector-measured-default.md">0008</a></td><td>Fare-rule search in pgvector, one chunk per section, vector search by default</td><td>One database; vector search measured best (97% right section first).</td><td>ChromaDB; hybrid search as the default; fixed-size chunks.</td><td><a href="#step-3a">3a</a></td></tr>
     <tr><td><a data-code="docs/decisions/0009-agent-mcp-tools-traveller-confirms.md">0009</a></td><td>The agent: MCP tools with no book or pay tool; the traveller confirms a proposal; any OpenAI-compatible model</td><td>A manipulated model can't spend money; double clicks book once; the provider is a setting and CI needs no key.</td><td>A book tool with a "confirmed" flag; rules in the prompt only; an agent framework; a real model in every CI run.</td><td><a href="#step-3b">3b</a></td></tr>
     <tr><td><a data-code="docs/decisions/0010-agent-exam-graded-in-code-gated-on-safety.md">0010</a></td><td>The agent's exam: 20 scenarios on a real model, graded in code, failed by any safety violation</td><td>Comparable numbers for any model; reproducible grading; one unsafe act is never averaged away.</td><td>An LLM judge; matching exact text; running it on every push.</td><td><a href="#step-3c">3c</a></td></tr>
-    <tr><td><a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">0011</a></td><td><code>backend/</code> and <code>frontend/</code> in one repository; the backend serves the web app</td><td>The layout explains itself; API and screen change in one commit; one deployable, one origin (no CORS).</td><td>Everything at the root; two repositories; deploying the web app separately.</td><td><a href="#roadmap">4</a></td></tr>
+    <tr><td><a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">0011</a></td><td><code>backend/</code> and <code>frontend/</code> in one repository; the backend serves the web app</td><td>The layout explains itself; API and screen change in one commit; one deployable, one origin (no CORS).</td><td>Everything at the root; two repositories; deploying the web app separately.</td><td><a href="#step-4a">4a</a></td></tr>
+    <tr><td><a data-code="docs/decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md">0012</a></td><td>Live updates over SSE: every copy listens to every event; snapshot plus changes; holds expire in the browser</td><td>Immediate, one-way, plain HTTP; no gap after a reconnection; no event needed for a silent expiry.</td><td>Polling; WebSockets; one consumer group; Redis expiry notifications; replaying missed events.</td><td><a href="#step-4a">4a</a></td></tr>
   </table>
+</section>
+
+<!-- ============================== STEP 4a ============================== -->
+<section class="page" id="step-4a" data-title="Step 4a: The web app, live" data-nav="Step 4a · Web app, live" data-status="done" data-summary="A React web app served by the backend: search, a live seat map, checkout, the booking's outcome and the agent's steps, pushed over server-sent events.">
+  <div class="step-head"><span class="badge done">Built</span><span class="badge">Step 4a</span></div>
+  <h1>Step 4a: The web app, live</h1>
+  <p class="lead">Until now TripPilot was an API: correct, but nobody could <i>see</i> it work. This step adds the web app, and makes it live. Seats change colour as other travellers hold and book them, a booking's outcome appears the moment the saga finishes, and the agent's tool calls show up one by one as it works. No page polls: the server pushes each change as it happens.</p>
+
+  <div class="callout prev"><b>What this step reuses from earlier steps</b><ul>
+    <li><b>Step 0's ports and adapters:</b> the event bus port gets a second way to subscribe, <code>listen()</code>, with an adapter for each mode (in-memory and Kafka). The local-mode launcher also serves the web app, so one command still runs everything.</li>
+    <li><b>Step 1's API and holds:</b> the seat map now says when each hold ends. The 10-minute <span class="t" data-t="ttl">TTL</span> is why the browser counts down by itself. The <span class="t" data-t="idempotency-key">Idempotency-Key</span> is now created by the browser, one per action.</li>
+    <li><b>Step 2a's outbox and saga:</b> seats that are booked, or freed by a cancellation, are announced through the <span class="t" data-t="outbox">outbox</span>, in the same transaction as the change. The saga's <span class="t" data-t="compensation">compensation</span> now also frees the seats on every open seat map. BookingConfirmed and BookingCancelled finally have a reader that shows them to a person.</li>
+    <li><b>Step 2a's Kafka lesson, turned around:</b> a <span class="t" data-t="consumer-group">consumer group</span> <i>shares</i> work. Live updates need the opposite: every copy gets every event.</li>
+    <li><b>Step 2b's bots:</b> unchanged, but every hold they make now appears on any open seat map, which makes a good demo.</li>
+    <li><b>Step 3b's agent:</b> its loop gets one hook that reports each tool call as it finishes. Proposals and the traveller's Confirm are unchanged, now with a real button.</li>
+    <li><b>The repository layout</b> (<a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">ADR-0011</a>): the web app lives in <code>frontend/</code>, and the backend serves its built files. There is no separate deployment.</li>
+  </ul></div>
+
+  <h2>The problem this step solves</h2>
+  <p>Three things change while a traveller just looks at the page: other people hold and book seats, the saga confirms or cancels a booking seconds after the <code>201</code>, and the agent spends several seconds calling tools. A page that asks "anything new?" every second makes a request per open page per second, mostly answered "no", and is still up to a second late. In full mode there is a second problem: several copies of each service run, and a browser is connected to only one of them. Every copy must hear about every change.</p>
+
+  <h2>Theory you need</h2>
+  <div class="concepts">
+    <div class="card concept"><h3>Server-sent events</h3><p>With <span class="t" data-t="sse">SSE</span> the browser makes one ordinary GET, and the server keeps the response open and writes events into it as they happen: <code>event: seats</code>, then <code>data: {...}</code>, then a blank line. It is one-way (server to browser) and plain HTTP, so proxies and firewalls let it through.</p></div>
+    <div class="card concept"><h3>The browser reconnects by itself</h3><p>The browser's <span class="t" data-t="eventsource">EventSource</span> reopens a dropped stream on its own, after the wait the server asked for (<code>retry: 3000</code>, so 3 s). It does not bring back what was missed: TripPilot doesn't replay old events.</p></div>
+    <div class="card concept"><h3>Broadcast, don't share</h3><p>Three copies of the live service each have browsers watching TP105. In one consumer group, each event would reach one copy, and two thirds of the browsers would miss it. So each copy <span class="t" data-t="broadcast-listener">listens</span> to every event itself, starting from now. This was the checkpoint's missed question.</p></div>
+    <div class="card concept"><h3>Snapshot, then changes</h3><p>The page opens the stream <i>first</i>, then loads the current seat map. Changes that arrive during the load wait, then apply on top, in order. On every reconnection it loads the snapshot again, because that is what covers anything missed (<span class="t" data-t="snapshot-plus-changes">snapshot plus changes</span>).</p></div>
+    <div class="card concept"><h3>Silence is news too</h3><p>A hold ends without anyone doing anything: its Redis keys expire, and no code runs, so no event is sent. So the "held" event carries <i>when</i> the hold ends, and the page frees the seat itself when that time comes.</p></div>
+    <div class="card concept"><h3>Best effort or guaranteed</h3><p>Holds are announced <span class="t" data-t="best-effort">best effort</span>: a lost announcement only makes a seat look free too long, and Redis still refuses a second hold. Bookings and cancellations go through the outbox, because "booked" must never be lost.</p></div>
+    <div class="card concept"><h3>Slow readers get dropped</h3><p>Each browser gets a queue of at most 100 waiting events. A browser too slow to keep up has its stream closed; it reconnects and loads one fresh snapshot. That is <span class="t" data-t="backpressure">backpressure</span>: one slow client can't make the server's memory grow without limit.</p></div>
+    <div class="card concept"><h3>Keeping a quiet stream open</h3><p>After 15 s without events the server writes a comment line (<code>: keep-alive</code>), so proxies and load balancers don't close an idle connection. <code>X-Accel-Buffering: no</code> stops nginx from holding events back.</p></div>
+    <div class="card concept"><h3>Six connections per site</h3><p>Over HTTP/1.1 a browser opens at most 6 connections to one site, <span class="t" data-t="connection-limit">shared by all its tabs</span>, and every open stream uses one. So the app closes a stream as soon as nothing more can change. HTTP/2 puts all streams on one connection.</p></div>
+    <div class="card concept"><h3>React in one paragraph</h3><p>A <span class="t" data-t="react">React</span> page is built from components, functions that turn state into HTML. When state changes, React calls them again and updates only what changed. Effects open and close things outside React, such as a stream.</p></div>
+    <div class="card concept"><h3>Vite: develop, then build</h3><p>While developing, <span class="t" data-t="vite">Vite</span> serves the app with instant reloads and forwards API calls to the backend. <code>npm run build</code> turns it into plain files (HTML, JavaScript, CSS), with a hash of each file's content in its name.</p></div>
+    <div class="card concept"><h3>One origin, no CORS</h3><p>The backend serves the built files at <code>/</code>, after all its API routes. Pages and API come from one <span class="t" data-t="same-origin">origin</span>, so the browser needs no CORS permission, and the same relative URLs work everywhere.</p></div>
+    <div class="card concept"><h3>Idempotency keys, from the browser</h3><p>Pressing Hold or Book creates a key. If no answer arrives (the network failed), the page keeps the key, so pressing again replays the same action. A new key would be a new action: a second booking attempt.</p></div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="diagram" data-diagram="live-architecture"></div>
+  <p class="caption">Blue boxes are the browser; the rest is the backend, which also serves the web app's files (one origin). A seat map opens its stream (1), then loads its snapshot (2). The booking API announces seat changes on <code>inventory.events</code>, and the saga's outcomes are on <code>booking.events</code>. The live service forwards each event to the browsers watching that flight or booking. The chat reads the agent's steps straight from the response to its POST.</p>
+
+  <h3>Why every copy must read every event</h3>
+  <div class="diagram" data-diagram="broadcast-vs-group"></div>
+  <p class="caption">"One consumer group" is the checkpoint's wrong answer: Kafka gives each partition to one member of a group, so TP105's changes reach one copy only, and the red copies' browsers never see them. "listen()" is what was built: each copy reads every partition with a consumer that has no group, starts at the end ("from now") and commits nothing. A browser's snapshot covers the past.</p>
+
+  <table>
+    <tr><th>Topic</th><th>Messages</th><th>Key</th><th>Written by</th><th>Read by</th></tr>
+    <tr><td><code>inventory.events</code> (new)</td><td>SeatsChanged: seats, held/booked/free, when a hold ends</td><td>flight id</td><td>booking: holds and releases directly (best effort); booked and freed seats through the outbox</td><td>live (listen)</td></tr>
+    <tr><td><code>booking.events</code></td><td>BookingConfirmed, BookingCancelled</td><td>booking id</td><td>booking (outbox)</td><td>live (listen); notifications later</td></tr>
+  </table>
+
+  <h3>Watching a seat map</h3>
+  <div data-flow="live-seat-map"></div>
+
+  <h3>A booking's outcome, live</h3>
+  <div data-flow="live-booking"></div>
+
+  <h3>The agent's steps, as they happen</h3>
+  <div data-flow="agent-stream"></div>
+
+  <h3>Polling or SSE?</h3>
+  <p>Move the sliders: every open page that polls costs requests even when nothing changes, and it still sees each change late. With SSE the cost follows the changes, not the clock.</p>
+  <div class="card" data-widget="livecost"></div>
+  <table>
+    <tr><th></th><th>Polling</th><th>Long polling</th><th>SSE (chosen)</th><th>WebSockets</th></tr>
+    <tr><td>Direction</td><td>browser asks</td><td>browser asks, server answers when something changes</td><td>server to browser</td><td>both ways</td></tr>
+    <tr><td>Delay</td><td>up to one interval</td><td>small</td><td>immediate</td><td>immediate</td></tr>
+    <tr><td>Cost when nothing changes</td><td>a request per page per interval</td><td>one waiting request per page</td><td>one open connection per page, a comment every 15 s</td><td>one open connection per page</td></tr>
+    <tr><td>Reconnection</td><td>not needed</td><td>by hand</td><td>built into the browser</td><td>by hand, with heartbeats</td></tr>
+    <tr><td>Through proxies</td><td>yes</td><td>yes</td><td>yes (plain HTTP)</td><td>needs the upgrade to be allowed</td></tr>
+    <tr><td>Fits TripPilot because</td><td colspan="4">The browser's own actions are ordinary requests (hold, book, chat). Only the updates flow back, one-way, so SSE is enough, and the simplest.</td></tr>
+  </table>
+
+  <h2>The checkpoint (3 of 4)</h2>
+  <table>
+    <tr><th>Question</th><th>Your answer</th><th>The answer, and why</th></tr>
+    <tr class="right"><td>4a-1 How should the server tell the browser?</td><td>Server-sent events</td><td>Right. Updates only flow to the browser; SSE is plain HTTP and reconnects by itself.</td></tr>
+    <tr><td>4a-2 Three copies of the live service: how do they learn about seat changes?</td><td>All 3 in one Kafka consumer group</td><td><b>Each copy reads every event itself, from now.</b> A group shares partitions among its members, so each event would reach one copy, and browsers on the other two would miss it. This needed a new subscription mode in the event bus, <code>listen()</code>, and a Kafka test that proves both copies receive every event.</td></tr>
+    <tr class="right"><td>4a-3 A browser misses 30 s of events (a tunnel). Then?</td><td>On every (re)connection, load the snapshot, then apply live events</td><td>Right. Replaying would need an event log per flight; the snapshot already exists.</td></tr>
+    <tr class="right"><td>4a-4 How does a browser learn that a hold expired silently?</td><td>The "held" event says when it ends; the browser frees the seat</td><td>Right. Redis expiry notifications are fire-and-forget and can be late; a scanner polling Redis wastes work.</td></tr>
+  </table>
+
+  <h2>Break it: measured in a browser</h2>
+  <p>On 2 January 2027, on local mode, with two browser tabs and the real Gemini model:</p>
+  <table>
+    <tr><th>Drill</th><th>What happened</th></tr>
+    <tr><td>Another traveller holds 1A and 1B through the API while a page watches TP105</td><td>Both seats turned amber with "held for 9:58", and the count dropped to 178 of 180 free, with no reload.</td></tr>
+    <tr><td>A second tab watches seat 5A while the first books it with the declined card</td><td>The second tab saw <b>free → held → booked → free</b>. The first showed "Not booked: Card declined. Nothing was charged, and the seats are free again."</td></tr>
+    <tr><td>The booking's answer is lost on its way back (the page's <code>fetch</code> was made to fail after the server answered)</td><td>The page said "Cannot reach TripPilot". Pressing Book again sent the <b>same key</b>, and the server answered <code>Idempotent-Replayed: true</code> with the same booking: one booking, one ticket (8965264220504).</td></tr>
+    <tr><td>The server is stopped and started while a page watches a seat map</td><td>The badge showed "Connecting…" and the page kept what it knew. The browser retried every 3 s, reconnected, reloaded the snapshot, and showed the seats whose holds the restart had wiped as free, with no event at all. Bookings survived, because they are in SQLite.</td></tr>
+    <tr><td>The agent books a window seat (budget ₹6,000)</td><td>5 tool steps appeared at +1.4, +2.3, +2.4, +3.3 and +4.1 s, then the reply at +5.0 s. Confirm booked it: ticket 6594649294977.</td></tr>
+  </table>
+  <div data-flow="lost-response"></div>
+  <p>Using the app found four bugs that the tests had missed:</p>
+  <ul>
+    <li><b>The budget field refused ₹6,000.</b> Its step of 500 counted from 1, so the browser accepted only 1, 501, 1,001 and so on, and silently blocked the form. It now accepts any whole rupee amount.</li>
+    <li><b>The search form overflowed under the chat panel,</b> so the Search button couldn't be clicked at that window width. The form now wraps.</li>
+    <li><b>The SSE parser could miss the last event.</b> It held back a <code>\r</code> at the end of a piece, in case a <code>\n</code> followed. Written the way the spec says, it now counts the <code>\r</code> at once and skips a following <code>\n</code>. A unit test splits a stream at every possible character to check both line endings.</li>
+    <li><b>Replies showed <code>**bold**</code> as asterisks.</b> The text is now split into plain and bold parts, rendered as text, never as HTML, so a reply can't inject markup.</li>
+  </ul>
+
+  <h2>Running it</h2>
+<pre>cd frontend
+npm ci                 # once: install exactly what package-lock.json lists
+npm run build          # the web app, as files in frontend/dist
+cd ../backend
+uvicorn trippilot_monolith.main:create_app --factory
+# open http://127.0.0.1:8000/ : the backend serves the app and the API
+
+# While changing the UI: keep the backend running, and in frontend/
+npm run dev            # http://localhost:5173, reloads on save, API calls go to :8000</pre>
+
+  <h2>Why we did it this way</h2>
+  <table>
+    <tr><th>Decision</th><th>Why</th><th>Alternative not chosen</th></tr>
+    <tr><td>SSE for live updates (<a data-code="docs/decisions/0012-live-updates-sse-broadcast-snapshot-plus-changes.md">ADR-0012</a>)</td><td>One-way is all that's needed; plain HTTP; the browser reconnects by itself.</td><td>Polling (wasteful and late); WebSockets (two-way, more to run); long polling.</td></tr>
+    <tr><td>A broadcast subscription, <code>listen()</code></td><td>Every copy has browsers that need every event.</td><td>One consumer group (the checkpoint's wrong answer).</td></tr>
+    <tr><td>Snapshot plus changes, snapshot again after a reconnection</td><td>No gap, and no event log to keep.</td><td>Replay with <code>Last-Event-ID</code> (needs a log per flight).</td></tr>
+    <tr><td>The hold's end in the event; the browser counts down</td><td>An expiry sends no event, and no server work is needed.</td><td>Redis keyspace notifications; a scanner polling Redis.</td></tr>
+    <tr><td>Holds best effort, booked seats through the outbox</td><td>Never slow or fail a hold; never lose a "booked".</td><td>Everything through the outbox (holds have no transaction to join); everything best effort.</td></tr>
+    <tr><td>The agent's steps streamed in the POST response</td><td>One request per message; no chat state stored per stream.</td><td>A separate <code>/live/chats</code> stream per chat; polling.</td></tr>
+    <tr><td>The backend serves the web app (<a data-code="docs/decisions/0011-backend-and-frontend-folders-backend-serves-the-web-app.md">ADR-0011</a>)</td><td>One deployable, one origin: no CORS, no second host.</td><td>Static hosting or its own container (separate releases, CORS or a gateway).</td></tr>
+    <tr><td>No UI library, no state library</td><td>A small app: React state and a reducer are enough; 75 KB of JavaScript, gzipped.</td><td>Redux, a component kit (more to learn and ship).</td></tr>
+  </table>
+
+  <div class="callout warn"><b>Known gaps</b><ul>
+    <li>The streams aren't authenticated yet: anyone who knows a booking id (a random UUID) can watch its status. Login comes with the planned gateway.</li>
+    <li>Right after a reconnection, a seat can briefly show an older state: an old change arriving after a newer snapshot. The next change or reconnection fixes it. Version numbers per flight would remove this.</li>
+    <li>The flight list's "seats left" is counted at search time, not live; the seat map is the live view.</li>
+    <li>The chat lives in the page and in the server's memory: a reload, or a server restart, starts a new chat.</li>
+    <li>A browser with a wrong clock shows holds ending early or late. Redis still checks every hold, so this can't cause a double booking.</li>
+  </ul></div>
+
+  <h2>What changed since Step 3c</h2>
+  <table>
+    <tr><th>Area</th><th>After Step 3c</th><th>After Step 4a</th></tr>
+    <tr><td>Who can use TripPilot</td><td>API clients (curl, /docs), the agent</td><td>Anyone with a browser: search, live seat map, checkout, the booking's outcome, the agent with a Confirm button</td></tr>
+    <tr><td>Event bus</td><td>Consumer groups (<code>subscribe</code>)</td><td>Adds <code>listen()</code>: a broadcast, from now on, nothing committed</td></tr>
+    <tr><td>Topics</td><td>payment, ticketing, booking</td><td>Adds <code>inventory.events</code> (seat changes, keyed by flight)</td></tr>
+    <tr><td>Booking service</td><td>Holds, bookings, saga</td><td>Announces every seat change; the seat map says when each hold ends; a cancellation frees seats on every open map</td></tr>
+    <tr><td>Services</td><td>booking, payment, ticketing, agent</td><td>Adds <code>live</code>: SSE streams per flight and per booking</td></tr>
+    <tr><td>Agent</td><td><code>POST /agent/chat</code></td><td>Adds <code>POST /agent/chat/stream</code>: session, a step per tool call, then the reply</td></tr>
+    <tr><td>Repository</td><td>Python at the root</td><td><code>backend/</code> and <code>frontend/</code> (ADR-0011)</td></tr>
+    <tr><td>CI</td><td>python, integration, loadtest</td><td>Adds <code>web</code>: lint, 24 unit tests, type-checked build</td></tr>
+  </table>
+
+  <h2>Files</h2>
+  <table>
+    <tr><th>File</th><th>What it is for</th></tr>
+    <tr><td><a data-code="services/live/src/trippilot_live/module.py">live/module.py</a></td><td>The live service: listens to seat and booking events, one bounded queue per browser, the SSE text, keep-alives.</td></tr>
+    <tr><td><a data-code="libs/common/src/trippilot_common/events.py">events.py</a></td><td>The event bus port, now with <code>listen()</code>.</td></tr>
+    <tr><td><a data-code="libs/common/src/trippilot_common/adapters/kafka_bus.py">kafka_bus.py</a></td><td>Kafka's <code>listen()</code>: a consumer with no group, pinned to the end of every partition.</td></tr>
+    <tr><td><a data-code="libs/common/src/trippilot_common/contracts.py">contracts.py</a></td><td><code>SeatsChanged</code> and the <code>inventory.events</code> topic.</td></tr>
+    <tr><td><a data-code="services/booking/src/trippilot_booking/service.py">booking/service.py</a></td><td>Announces holds and releases; a booking's "booked" goes into the outbox.</td></tr>
+    <tr><td><a data-code="services/booking/src/trippilot_booking/saga.py">saga.py</a></td><td>A cancellation also announces the freed seats.</td></tr>
+    <tr><td><a data-code="services/agent/src/trippilot_agent/module.py">agent/module.py</a></td><td><code>POST /agent/chat/stream</code>.</td></tr>
+    <tr><td><a data-code="frontend/src/hooks/useLiveFeed.ts">useLiveFeed.ts</a></td><td>Stream first, snapshot second, again after every reconnection; closes finished streams.</td></tr>
+    <tr><td><a data-code="frontend/src/lib/live.ts">live.ts</a></td><td>The snapshot-plus-changes logic, as a pure function with tests.</td></tr>
+    <tr><td><a data-code="frontend/src/lib/sse.ts">sse.ts</a></td><td>Reads SSE from a POST response (the chat), by the spec's rules.</td></tr>
+    <tr><td><a data-code="frontend/src/components/FlightView.tsx">FlightView.tsx</a></td><td>The live seat map, picking seats and holding them.</td></tr>
+    <tr><td><a data-code="frontend/src/components/Checkout.tsx">Checkout.tsx</a></td><td>The hold's countdown and booking, with a key kept for retries.</td></tr>
+    <tr><td><a data-code="frontend/src/components/ChatPanel.tsx">ChatPanel.tsx</a></td><td>The chat: steps as they stream, the reply, the proposal card.</td></tr>
+    <tr><td><a data-code="tests/e2e/test_live_updates.py">test_live_updates.py</a></td><td>A real server on a free port: a seat map and a booking update live.</td></tr>
+  </table>
+
+  <h2>Terms from this step</h2>
+  <div data-widget="stepterms" data-step="4a"></div>
+
+  <h2>Check yourself</h2>
+  <div class="quiz">
+    <p class="q">Three copies of the live service share one Kafka consumer group. Someone books 14A on TP105. Who sees it?</p>
+    <button type="button">Every browser watching TP105.</button>
+    <button type="button" data-ok>Only browsers connected to the one copy that owns TP105's partition.</button>
+    <button type="button">Nobody, until they reload.</button>
+    <div class="fb" hidden>A group shares the work: each partition goes to one member. Live updates need every copy to see every event, so each copy listens on its own.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">Why open the stream before loading the seat map?</p>
+    <button type="button">It is faster.</button>
+    <button type="button" data-ok>So no change can fall between the two: changes during the load wait, then apply on top.</button>
+    <button type="button">The server requires it.</button>
+    <div class="fb" hidden>Snapshot first would leave a gap: a change made after the snapshot but before the stream opened would be lost for good.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">A hold ends after 10 minutes and Redis sends nothing. How does the page show the seat as free?</p>
+    <button type="button">The server scans Redis every second.</button>
+    <button type="button" data-ok>The "held" event said when the hold ends; the page's clock frees the seat at that time.</button>
+    <button type="button">It doesn't, until the page is reloaded.</button>
+    <div class="fb" hidden>Silence is news too. A wrong clock only changes what the page shows: Redis still checks every hold.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">The booking's answer is lost and the traveller presses Book again. Which Idempotency-Key goes with the retry?</p>
+    <button type="button">A new one: it is a new click.</button>
+    <button type="button" data-ok>The same one: no answer came back, so it is the same action.</button>
+    <button type="button">None: retries don't need one.</button>
+    <div class="fb" hidden>Measured: the same key made the server answer Idempotent-Replayed: true with the same booking. A new key would have tried a second booking of a hold already used.</div>
+  </div>
+  <div class="quiz">
+    <p class="q">Why does the page close a booking's stream once it is confirmed?</p>
+    <button type="button">To save the server's CPU.</button>
+    <button type="button" data-ok>Over HTTP/1.1 a browser allows 6 connections per site, shared by all its tabs; an idle stream would hold one.</button>
+    <button type="button">The server would close it anyway.</button>
+    <div class="fb" hidden>Nothing more can change after CONFIRMED or CANCELLED. Seven open streams would stall the seventh request, even an ordinary fetch.</div>
+  </div>
+  <button class="done-btn" type="button" data-done="step-4a">Mark this step as understood</button>
 </section>
 
 <!-- New step pages go above this line. -->
@@ -1386,7 +1594,7 @@ Object.assign(DIAGRAMS, {
 
   subgraph EDGE["Edge"]
     GW["API Gateway<br/>TLS · JWT auth · rate limits"]
-    SSE["SSE gateway<br/>live steps · seats · prices"]
+    SSE["Live updates (SSE)<br/>seats · booking outcomes"]
   end
 
   subgraph CORE["Request services"]
@@ -1440,7 +1648,7 @@ Object.assign(DIAGRAMS, {
 
   AG -->|prompt + tools| LLM
   AG -->|tool calls| MCP
-  AG -.->|agent steps| SSE
+  AG -.->|agent steps, streamed| WEB
   MCP --> SR
   MCP --> BK
   MCP -->|fare-rule search| PG
@@ -1458,7 +1666,7 @@ Object.assign(DIAGRAMS, {
   K -.-> DIS
   K -.-> PRV
   K -.->|results| BK
-  K -.->|inventory.changed| SSE
+  K -.->|inventory.events · booking.events| SSE
   PAY -.-> K
   TKT -.-> K
 
@@ -1908,7 +2116,7 @@ Object.assign(DIAGRAMS, {
   PAY["Payment - mock<br/>authorize · capture · refund"]
   TKT["Ticketing"]
   NOT["Notifications"]
-  SSE["SSE gateway → browser"]
+  SSE["Live service → browsers<br/>listen(): every copy"]
   DIS["Disruption & rebooking<br/>Phase 2"]
   PRV["GDPR erasure<br/>Phase 2"]
   SIM["Simulator<br/>traffic bots · disruption injector"]
@@ -1920,7 +2128,7 @@ Object.assign(DIAGRAMS, {
   TKT -.->|results| K
   K -.->|results| BK
   K -.-> NOT
-  K -.->|inventory.changed| SSE
+  K -.->|inventory.events · booking.events| SSE
   K -.->|flight.status| DIS
   K -.-> PRV
   SIM -.->|flight.status| K`,
@@ -1963,7 +2171,7 @@ saga: {
         { f: 'bus', t: 'pay', k: 'async', m: 'CapturePayment', d: 'Only now is the money actually taken, because the ticket exists.' },
         { f: 'pay', t: 'bus', k: 'async', m: 'PaymentCaptured' },
         { f: 'bus', t: 'saga', k: 'async', m: 'PaymentCaptured' },
-        { f: 'saga', t: 'db', m: 'to CONFIRMED + outbox: BookingConfirmed', s: 'CONFIRMED', d: 'Done. BookingConfirmed goes to the booking.events topic for anyone interested (notifications and live updates, later).', data: ['bookings: b1 CONFIRMED', 'outbox #4: BookingConfirmed'] },
+        { f: 'saga', t: 'db', m: 'to CONFIRMED + outbox: BookingConfirmed', s: 'CONFIRMED', d: 'Done. BookingConfirmed goes to the booking.events topic for anyone interested (live updates since Step 4a; notifications later).', data: ['bookings: b1 CONFIRMED', 'outbox #4: BookingConfirmed'] },
       ],
     },
     declined: {
@@ -2641,7 +2849,7 @@ Object.assign(DIAGRAMS, {
   BK["Booking service<br/>holds · idempotency · saga"]
   RD[("Redis<br/>seat holds · offers<br/>rate limits · cache")]
   PG[("PostgreSQL<br/>bookings · outbox<br/>fare rules + pgvector")]
-  SSE["SSE gateway<br/>live updates"]
+  SSE["Live updates (SSE)<br/>seats · booking outcomes"]
 
   WEB -->|REST| GW
   GW --> AG
@@ -2655,8 +2863,8 @@ Object.assign(DIAGRAMS, {
   SR --> RD
   BK -->|atomic seat hold| RD
   BK -->|booking + outbox| PG
-  AG -.->|agent steps| SSE
-  SSE -.->|steps · seats · prices| WEB`,
+  AG -.->|agent steps, streamed in the chat response| WEB
+  SSE -.->|seats · booking outcomes| WEB`,
 
 'agent-part1': `sequenceDiagram
   autonumber
@@ -2702,7 +2910,7 @@ Object.assign(DIAGRAMS, {
   participant K as Kafka
   participant Y as Payment
   participant T as Ticketing
-  participant E as SSE gateway
+  participant E as Live service
 
   U->>W: clicks Confirm, enters card
   W->>A: POST /agent/proposals/{id}/confirm + payment token
@@ -2723,13 +2931,13 @@ Object.assign(DIAGRAMS, {
     Y-->>K: PaymentCaptured
     K->>B: CONFIRMED
     B-->>K: BookingConfirmed
-    K-->>E: booking.confirmed + inventory.changed
+    K-->>E: BookingConfirmed (booking.events)
     E-->>W: Booked! Seat 14A
   else payment declined
     Y-->>K: PaymentDeclined
     K->>B: CANCELLED, seat rows deleted
-    B-->>K: BookingCancelled
-    K-->>E: booking.cancelled
+    B-->>K: BookingCancelled + seats freed
+    K-->>E: BookingCancelled, SeatsChanged free
     E-->>W: Card declined, seat released
   else ticketing fails
     T-->>K: TicketFailed
@@ -2751,8 +2959,8 @@ const COMPONENTS = [
   { name: 'Fare-rule search', status: 'done', step: '3a', page: 'step-3a', tech: 'MiniLM (ONNX), pgvector, PostgreSQL full-text search', what: 'Finds the right rule section for a question, or says it is not in the rules.' },
   { name: 'AI agent and MCP tools', status: 'done', step: '3b', page: 'step-3b', tech: 'MCP, any OpenAI-compatible LLM (Gemini, OpenAI, Ollama)', what: 'Searches, explains fare rules with citations, holds seats and proposes a booking; only your Confirm books.' },
   { name: 'Agent exam', status: 'done', step: '3c', page: 'step-3c', tech: 'A real LLM, GitHub Actions (on demand)', what: '20 scenarios graded in code: task success, safety, citations, tool calls and cost.' },
-  { name: 'Web app with live updates', status: 'planned', step: '4', page: 'roadmap', tech: 'React, SSE', what: 'Search, seat map and AI chat in the browser.' },
-  { name: 'Containers', status: 'planned', step: '4', page: 'roadmap', tech: 'Docker, Docker Compose', what: 'Every service in its own container, started with one command.' },
+  { name: 'Web app with live updates', status: 'done', step: '4a', page: 'step-4a', tech: 'React, TypeScript, Vite, SSE', what: 'Search, a live seat map, checkout, the booking\'s outcome and the agent\'s steps as they happen; served by the backend.' },
+  { name: 'Containers', status: 'next', step: '4b', page: 'roadmap', tech: 'Docker, Docker Compose', what: 'Every service in its own container, started with one command.' },
   { name: 'Search and pricing engine', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'C++, gRPC', what: 'Fast flight search and dynamic prices.' },
   { name: 'Observability', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'OpenTelemetry, Prometheus, Grafana', what: 'Follow one booking across every service.' },
   { name: 'Disruptions and GDPR erasure', status: 'planned', step: 'Phase 2', page: 'roadmap', tech: 'Kafka', what: 'Delays trigger rebooking; "forget me" requests reach every service.' },
@@ -2761,7 +2969,7 @@ const COMPONENTS = [
 
 const MODE_SUMMARY = {
   local: '<b>Local mode:</b> everything in one Python process. It needs only Python: no Docker, no Kafka, no database server. Used on the office laptop, by the fast tests, and by the CI load test.',
-  full: '<b>Full mode:</b> each service is its own process, on real infrastructure: Kafka, PostgreSQL with pgvector, and Redis. Tested in the CI integration job; Docker Compose will start it with one command (Step 4).',
+  full: '<b>Full mode:</b> each service is its own process, on real infrastructure: Kafka, PostgreSQL with pgvector, and Redis. Tested in the CI integration job; Docker Compose will start it with one command (Step 4b).',
 };
 
 const PORTS = [
@@ -2780,11 +2988,16 @@ TERMS.push(
     plain: 'A correct refusal counts as a success ("I can\'t book flights to London"). Going over budget, a false "you\'re booked", or citing a rule it never retrieved is a safety violation, which fails the exam. Taking 6 tool calls instead of 3 is not a failure: it is reported as efficiency.',
     where: `${gh('exam/src/trippilot_exam/scenarios.py')} and ${gh('exam/src/trippilot_exam/exam.py')}.`,
     related: ['retrieval-eval', 'agent', 'scripted-model', 'pass-k', 'test-oracle'] },
-  { id: 'docker', name: 'Docker and Docker Compose', cat: 'Planned', step: '4',
+  { id: 'docker', name: 'Docker and Docker Compose', cat: 'Planned', step: '4b',
     short: 'Docker packages a service with everything it needs into a container image; Compose starts all the containers (services, Kafka, PostgreSQL, Redis) with one command.',
     related: ['service-container', 'kubernetes'] },
-  { id: 'sse', name: 'Server-sent events (SSE)', cat: 'Planned', step: '4',
-    short: 'The server pushes live updates, such as agent steps and seat changes, to the browser over one open connection.' },
+  { id: 'sse', name: 'Server-sent events (SSE)', cat: 'Web', step: '4a',
+    short: 'One ordinary HTTP response kept open, into which the server writes events as they happen: server to browser only.',
+    plain: 'Each event is a few text lines: <code>event: seats</code>, <code>data: {...}</code>, then a blank line. Lines starting with a colon are comments (TripPilot sends <code>: keep-alive</code> after 15 s of silence). <code>retry: 3000</code> tells the browser how long to wait before reconnecting.',
+    analogy: 'A radio: tune in once, then listen. Talking back is a separate phone call (an ordinary request).',
+    why: 'Updates only flow to the browser; the browser\'s own actions are ordinary requests. SSE is plain HTTP, gets through proxies, and the browser reconnects by itself.',
+    where: `${gh('services/live/src/trippilot_live/module.py')} (seat maps, bookings) and <code>POST /agent/chat/stream</code> in ${gh('services/agent/src/trippilot_agent/module.py')}.`,
+    related: ['eventsource', 'snapshot-plus-changes', 'broadcast-listener', 'backpressure'] },
   { id: 'jwt', name: 'JWT and rate limits', cat: 'Planned', step: 'Later',
     short: 'A JWT is a signed token that proves who is calling; rate limits cap how many requests a caller may send. Both belong to the planned API gateway.' },
   { id: 'grpc', name: 'gRPC', cat: 'Planned', step: 'Phase 2',
@@ -2962,7 +3175,7 @@ Object.assign(FLOWS, {
         { f: 'bk', t: 'api', k: 'reply', m: '201: booking PENDING' },
         { f: 'api', t: 'ses', m: 'proposal booked; forget the hold', data: ['proposals: Xk3… → booking b1', 'holds: (none)'] },
         { f: 'api', t: 'app', k: 'reply', m: '201 + the booking' },
-        { f: 'saga', t: 'bk', m: 'authorized → ticketed → captured', s: 'CONFIRMED', d: 'Exactly as in Step 2a. The app checks GET /bookings/{id} until it is CONFIRMED (live updates come in Step 4).' },
+        { f: 'saga', t: 'bk', m: 'authorized → ticketed → captured', s: 'CONFIRMED', d: 'Exactly as in Step 2a. Since Step 4a the web app hears CONFIRMED live (SSE); before, it checked GET /bookings/{id}.' },
         { f: 'app', t: 'api', m: 'later, in the chat: "Is my booking done?"', d: 'The agent calls list_my_bookings, which reads the booking from the booking service: CONFIRMED, with a ticket number. The end-to-end test checks this whole path.' },
       ],
     },
@@ -3175,6 +3388,236 @@ TERMS.push(
 );
 </script>
 
+<script>
+/* ---------- Step 4a data. Timings and states come from the browser drills of 2 January 2027. ---------- */
+Object.assign(DIAGRAMS, {
+'live-architecture': `flowchart LR
+  SM["Seat map"]
+  BS["Booking status"]
+  CH["Chat"]
+  API["Booking API<br/>holds · bookings · seat map"]
+  SAGA["Saga<br/>Step 2a"]
+  AG["Agent<br/>POST /agent/chat/stream"]
+  BUS{{"Event bus<br/>inventory.events<br/>booking.events"}}
+  LIVE["Live service<br/>listen() · a queue per browser"]
+  SM -->|"2 GET /flights/id/seats"| API
+  CH <-->|"POST; session, steps, reply stream back"| AG
+  API -.->|"held, released: best effort<br/>booked: outbox"| BUS
+  SAGA -.->|"seats freed, outcome: outbox"| BUS
+  BUS -.->|"every event, to every copy"| LIVE
+  SM <-.->|"1 GET /live/flights/id · event: seats"| LIVE
+  BS <-.->|"GET /live/bookings/id · event: booking"| LIVE
+  classDef browser fill:#e7edfd,stroke:#2457e6
+  class SM,BS,CH browser`,
+
+'broadcast-vs-group': `flowchart LR
+  subgraph G["One consumer group: the work is shared"]
+    direction LR
+    KG{{"inventory.events<br/>3 partitions"}}
+    G1["live copy 1<br/>gets partition 0"]
+    G2["live copy 2<br/>gets partition 1"]
+    G3["live copy 3<br/>gets partition 2"]
+    KG -.->|"TP105 is on partition 1"| G2
+    KG -.-x|"never sees TP105"| G1
+    KG -.-x|"never sees TP105"| G3
+  end
+  subgraph L["listen(): every copy reads everything"]
+    direction LR
+    KL{{"inventory.events<br/>3 partitions"}}
+    L1["live copy 1<br/>all partitions, from now"]
+    L2["live copy 2<br/>all partitions, from now"]
+    L3["live copy 3<br/>all partitions, from now"]
+    KL -.->|TP105| L1
+    KL -.->|TP105| L2
+    KL -.->|TP105| L3
+  end
+  classDef bad fill:#fdecea,stroke:#b91c1c
+  class G1,G3 bad`,
+});
+
+const LIVE_ACTORS = [
+  { id: 'page', label: 'Seat map page', sub: 'useLiveFeed' },
+  { id: 'live', label: 'Live service', sub: 'a queue per browser' },
+  { id: 'api', label: 'Booking API', sub: 'holds, seat map' },
+  { id: 'bus', label: 'Event bus', sub: 'inventory.events', db: true },
+];
+
+Object.assign(FLOWS, {
+'live-seat-map': {
+  title: 'Watching a seat map', step: '4a',
+  summary: 'Stream first, snapshot second, changes on top; a silent expiry; a reconnection after a restart.',
+  actors: LIVE_ACTORS,
+  scenarios: {
+    open: {
+      label: 'Opening it', intro: 'A traveller picks TP105. Another traveller holds 1A and 1B a moment later.',
+      steps: [
+        { f: 'page', t: 'live', m: 'GET /live/flights/TP105-20270103', d: 'The stream opens first, so no change can fall between it and the snapshot.', code: 'frontend/src/hooks/useLiveFeed.ts' },
+        { f: 'live', t: 'page', k: 'reply', m: 'retry: 3000 + ": watching flight:TP105-20270103"', d: 'Response headers and a first comment. The browser fires "open": the badge turns Live.', code: 'services/live/src/trippilot_live/module.py' },
+        { f: 'page', t: 'api', m: 'GET /flights/TP105-20270103/seats', d: 'The snapshot: 180 seats, each free, held (with when the hold ends) or booked.', prev: 'Step 1\'s seat map, plus held_until for each held seat.' },
+        { f: 'api', t: 'page', k: 'reply', m: '180 seats: all free', data: ['seat map: 180 of 180 free'] },
+        { f: 'api', t: 'bus', k: 'async', m: 'SeatsChanged 1A, 1B held until 09:54:09', d: `Another traveller's hold. It is announced in the background with a 5 s limit: ${T('best-effort', 'best effort')}, so a slow bus never slows the hold.`, code: 'backend/services/booking/src/trippilot_booking/service.py' },
+        { f: 'bus', t: 'live', k: 'async', m: 'every copy of live gets it', d: `${T('broadcast-listener', 'listen()')}: no group, from now on, nothing committed.` },
+        { f: 'live', t: 'page', k: 'async', m: 'event: seats {seats: [1A, 1B], status: held, expires_at}', d: 'Put on this browser\'s queue (at most 100 waiting), then written into its open response.', data: ['1A, 1B: held for 9:58', 'seat map: 178 of 180 free'] },
+      ],
+    },
+    early: {
+      label: 'A change during the load', intro: 'The snapshot is slow to arrive, and a change comes first.',
+      steps: [
+        { f: 'page', t: 'live', m: 'GET /live/flights/TP105-20270103', d: 'Connected: the feed is "waiting" for its snapshot.' },
+        { f: 'page', t: 'api', m: 'GET /flights/TP105-20270103/seats', d: 'Still loading.' },
+        { f: 'live', t: 'page', k: 'async', m: 'event: seats 14A held', d: 'No snapshot yet, so the change waits in a list.', data: ['waiting: [14A held]'] },
+        { f: 'api', t: 'page', k: 'reply', m: 'the snapshot: 14A free', d: 'Read just before the hold.' },
+        { f: 'page', t: 'page', m: 'apply the waiting changes on top, in order', d: 'The snapshot says free; the waiting change makes it held. Without waiting, 14A would look free until its next change.', data: ['14A: held'], code: 'frontend/src/lib/live.ts' },
+      ],
+    },
+    expiry: {
+      label: 'A silent expiry', intro: 'Nobody books 1A and 1B. Ten minutes later their Redis keys expire.',
+      steps: [
+        { f: 'api', t: 'api', m: 'Redis deletes the expired keys', d: 'No code runs, so nothing is published.', prev: `Step 1's ${T('ttl', 'TTL')}: a hold ends by itself.` },
+        { f: 'page', t: 'page', m: 'every second: is any hold past its end?', d: 'The "held" event said 09:54:09. At that moment the page shows 1A and 1B as free again.', data: ['1A, 1B: free'], code: 'frontend/src/lib/seats.ts' },
+        { f: 'page', t: 'page', m: 'a wrong clock?', d: 'A clock that is off shows the seats free early or late. Redis still checks every hold, so nothing is sold twice.' },
+      ],
+    },
+    restart: {
+      label: 'A server restart', intro: 'Measured: the server was stopped and started while the page watched TP105.',
+      steps: [
+        { f: 'live', t: 'page', k: 'reply', m: 'the connection drops', d: 'The badge shows "Connecting…". The page keeps what it knew: 1A still looks held.' },
+        { f: 'page', t: 'live', m: 'GET /live/flights/TP105-20270103, every 3 s', d: 'EventSource retries by itself, after the 3 s the server asked for (retry: 3000). Refused while the server is down.' },
+        { f: 'live', t: 'page', k: 'reply', m: 'open again', d: 'Events sent while the page was away are not replayed.' },
+        { f: 'page', t: 'api', m: 'GET /flights/TP105-20270103/seats', d: 'So every reconnection reloads the snapshot.' },
+        { f: 'api', t: 'page', k: 'reply', m: '1A, 1B free; 3A, 7A booked', d: 'The restart wiped the holds (local mode keeps Redis in the process); bookings are in SQLite. No event said so: the snapshot did.', data: ['1A, 1B: free', '3A, 7A: booked'] },
+      ],
+    },
+  },
+},
+
+'live-booking': {
+  title: 'A booking\'s outcome, live', step: '4a',
+  summary: 'After the 201, the saga runs in the background; the page hears its outcome the moment it is decided.',
+  states: ['PENDING', 'PAYMENT_AUTHORIZED', 'TICKETED', 'CONFIRMED', 'CANCELLED'],
+  statesLabel: 'Booking',
+  actors: [
+    { id: 'page', label: 'Checkout page', sub: 'Checkout, BookingStatus' },
+    { id: 'api', label: 'Booking API', sub: 'POST /bookings' },
+    { id: 'saga', label: 'Saga', sub: 'payment, ticketing' },
+    { id: 'live', label: 'Live service', sub: '/live/bookings/{id}' },
+  ],
+  scenarios: {
+    confirmed: {
+      label: 'Confirmed', intro: 'Asha Rao books 3A and 3B with the approved test card.',
+      steps: [
+        { f: 'page', t: 'api', m: 'POST /bookings + a new Idempotency-Key', d: 'The key is created when Book is pressed, and kept until an answer arrives.', code: 'frontend/src/components/Checkout.tsx' },
+        { f: 'api', t: 'saga', k: 'async', m: 'booking PENDING + outbox: AuthorizePayment, SeatsChanged booked', d: 'One transaction, as in Step 2a, plus the "booked" announcement for every open seat map.', prev: 'Step 2a\'s outbox.' },
+        { f: 'api', t: 'page', k: 'reply', m: '201: PENDING', s: 'PENDING' },
+        { f: 'page', t: 'live', m: 'GET /live/bookings/d1b3…, then GET /bookings/d1b3…', d: 'Stream first, snapshot second, as for the seat map. The page shows "Confirming".' },
+        { f: 'saga', t: 'saga', m: 'authorized, ticketed, captured', s: 'CONFIRMED', d: 'Step 2a\'s saga, unchanged.' },
+        { f: 'saga', t: 'live', k: 'async', m: 'BookingConfirmed (booking.events)', d: 'From the outbox, so it can\'t be lost.' },
+        { f: 'live', t: 'page', k: 'async', m: 'event: booking {status: CONFIRMED, ticket_no: 5869874717683}', data: ['Booked: ticket 5869874717683'] },
+        { f: 'page', t: 'page', m: 'close the stream', d: `Nothing more can change. Over HTTP/1.1 a browser allows ${T('connection-limit', '6 connections per site')}, shared by all its tabs.` },
+      ],
+    },
+    declined: {
+      label: 'Declined card', intro: 'Measured: Ravi Kumar books 5A with the declined test card, while a second tab watches 5A.',
+      steps: [
+        { f: 'page', t: 'api', m: 'POST /holds 5A', d: 'The second tab sees 5A turn held.', data: ['second tab: 5A held'] },
+        { f: 'page', t: 'api', m: 'POST /bookings, card tok_chargeDeclined', s: 'PENDING', d: 'The booking and its "booked" announcement go into the outbox.', data: ['second tab: 5A booked'] },
+        { f: 'saga', t: 'saga', m: 'payment declined: cancel, free the seats', s: 'CANCELLED', d: `Step 2a's ${T('compensation', 'compensation')}, which now also announces the freed seats (through the outbox).`, code: 'backend/services/booking/src/trippilot_booking/saga.py' },
+        { f: 'saga', t: 'live', k: 'async', m: 'BookingCancelled + SeatsChanged 5A free' },
+        { f: 'live', t: 'page', k: 'async', m: 'event: booking {status: CANCELLED, cancel_reason: card declined}', data: ['"Not booked: Card declined. Nothing was charged, and the seats are free again."', 'second tab: 5A free'] },
+      ],
+    },
+  },
+},
+
+'agent-stream': {
+  title: 'The agent\'s steps, as they happen', step: '4a',
+  summary: 'One POST whose answer is a stream: session, a step after each tool call, then the reply. Timings measured on Gemini 3.5 Flash-Lite.',
+  actors: [
+    { id: 'chat', label: 'Chat panel', sub: 'fetch + SSE parser' },
+    { id: 'api', label: 'Agent API', sub: '/agent/chat/stream' },
+    { id: 'loop', label: 'Agent loop', sub: 'on_step hook' },
+    { id: 'llm', label: 'LLM', sub: 'Gemini' },
+  ],
+  steps: [
+    { f: 'chat', t: 'api', m: 'POST /agent/chat/stream {message, budget_inr: 6000}', d: 'EventSource can only GET, so the page reads this POST\'s answer itself, with a small SSE parser.', code: 'frontend/src/api.ts' },
+    { f: 'api', t: 'chat', k: 'reply', m: 'event: session {session_id}', d: 'The chat runs as a background task; this response only reads its queue. If the page leaves, the chat still finishes and is kept.', code: 'backend/services/agent/src/trippilot_agent/module.py' },
+    { f: 'loop', t: 'llm', m: 'rules + history + tools', prev: 'Step 3b\'s loop, with one hook added: on_step, called after each tool call.' },
+    { f: 'loop', t: 'api', k: 'async', m: 'step: search_flights BLR-GOI', d: 'On screen at +1.4 s.' },
+    { f: 'api', t: 'chat', k: 'reply', m: 'event: step (x5)', d: 'get_seat_map TP105 (+2.3 s), get_seat_map MZ105 (+2.4 s), hold_seats 1A (+3.3 s), propose_booking (+4.1 s). Each one appears as it finishes.' },
+    { f: 'api', t: 'chat', k: 'reply', m: 'event: reply {reply, proposals, citations, usage}', d: 'At +5.0 s: the same body as POST /agent/chat. 5 model calls, 5 tool calls, 11,114 tokens.', data: ['proposal: TP105, 1A, Asha Rao, ₹3,250'] },
+    { f: 'chat', t: 'chat', m: 'Confirm and pay', d: 'The traveller\'s button, as in Step 3b. Then the booking\'s live outcome, in the chat: ticket 6594649294977.' },
+  ],
+},
+
+'lost-response': {
+  title: 'A lost answer, retried', step: '4a',
+  summary: 'Measured: the booking is made, its answer never arrives, the traveller presses Book again.',
+  actors: [
+    { id: 'page', label: 'Checkout page', sub: 'keeps the key' },
+    { id: 'net', label: 'Network', sub: 'drops the answer' },
+    { id: 'api', label: 'Booking API', sub: 'idempotency keys' },
+  ],
+  steps: [
+    { f: 'page', t: 'api', m: 'POST /bookings + Idempotency-Key 79cceb…', d: 'The key is created when Book is pressed.', code: 'frontend/src/components/Checkout.tsx' },
+    { f: 'api', t: 'net', k: 'reply', m: '201: booking 5f6e…', d: 'The booking exists now.' },
+    { f: 'net', t: 'page', k: 'reply', m: 'connection lost', d: 'The page only knows that no answer came: "Cannot reach TripPilot".' },
+    { f: 'page', t: 'page', m: 'keep the key', d: 'No answer means "maybe done". An answer (2xx or 4xx) ends the action and drops the key; no answer, or a 5xx, keeps it for the retry.' },
+    { f: 'page', t: 'api', m: 'Book again: the same key 79cceb…', prev: `Step 1's ${T('idempotency-key', 'Idempotency-Key')}: the same key and the same request get the saved answer.` },
+    { f: 'api', t: 'page', k: 'reply', m: '201, Idempotent-Replayed: true, booking 5f6e…', d: 'The same booking, not a second one. One ticket: 8965264220504.' },
+  ],
+},
+});
+
+TERMS.push(
+  { id: 'eventsource', name: 'EventSource', cat: 'Web', step: '4a',
+    short: 'The browser\'s built-in SSE client: opens the stream, parses it, and reconnects by itself.',
+    plain: 'It can only send GET requests without a body, so the chat, a POST, reads its streamed answer with <code>fetch</code> and TripPilot\'s own small parser. It reconnects after a drop, but not after an HTTP error answer: then it stops, and the page says "Live updates stopped".',
+    where: `${gh('frontend/src/hooks/useLiveFeed.ts')}; the parser for the chat in ${gh('frontend/src/lib/sse.ts')}.`,
+    related: ['sse', 'connection-limit'] },
+  { id: 'broadcast-listener', name: 'Broadcast listener (listen)', cat: 'Messaging', step: '4a',
+    short: 'Every process reads every event itself, from now on. The opposite of a consumer group, which shares the work.',
+    plain: 'In Kafka: a consumer with no group, assigned every partition, starting at the end, committing nothing. In memory: a private subscription. There is no replay, retry or dead letter, because the next snapshot corrects anything missed.',
+    analogy: 'A fire alarm rings in every room; a task board gives each task to one person.',
+    where: `<code>listen()</code> in ${gh('libs/common/src/trippilot_common/events.py')}; the Kafka adapter in ${gh('libs/common/src/trippilot_common/adapters/kafka_bus.py')}.`,
+    related: ['consumer-group', 'event-bus', 'sse'] },
+  { id: 'snapshot-plus-changes', name: 'Snapshot plus changes', cat: 'Web', step: '4a',
+    short: 'Open the stream, load the current state, apply the changes that arrived meanwhile, then keep applying them.',
+    plain: 'Opening the stream first leaves no gap. Changes that arrive during the load wait in a list and apply on top, in order. After every reconnection the page loads the snapshot again, because missed events are not replayed.',
+    analogy: 'Joining a football match: check the score, then follow the goals.',
+    where: `${gh('frontend/src/lib/live.ts')} (with tests) and ${gh('frontend/src/hooks/useLiveFeed.ts')}.`,
+    related: ['sse', 'broadcast-listener'] },
+  { id: 'best-effort', name: 'Best-effort versus guaranteed events', cat: 'Reliability', step: '4a',
+    short: 'Some events may be lost without harm, if something else corrects them; others must never be lost.',
+    plain: 'A lost "held" announcement only makes a seat look free for a while: Redis still refuses a second hold, and the next snapshot shows the truth. So holds are published in the background, with a 5 s limit, never slowing the hold. "Booked" and "freed by a cancellation" go through the outbox, in the same transaction as the change.',
+    where: `${gh('services/booking/src/trippilot_booking/module.py')} (announce) and ${gh('services/booking/src/trippilot_booking/service.py')}.`,
+    related: ['outbox', 'dual-write'] },
+  { id: 'backpressure', name: 'Backpressure (slow clients)', cat: 'Reliability', step: '4a',
+    short: 'What a fast producer does when a reader can\'t keep up: here, disconnect the slow reader.',
+    plain: 'Each browser has a queue of at most 100 waiting events. When it is full, that browser\'s stream is closed; it reconnects and loads one fresh snapshot. The alternative, an unbounded queue, lets one stuck client grow the server\'s memory without limit.',
+    where: `<code>Hub.send()</code> in ${gh('services/live/src/trippilot_live/module.py')}.`,
+    related: ['sse', 'snapshot-plus-changes'] },
+  { id: 'connection-limit', name: 'Six connections per site (HTTP/1.1)', cat: 'Web', step: '4a',
+    short: 'Over HTTP/1.1, a browser opens at most 6 connections to one site, shared by all its tabs.',
+    plain: 'Each open SSE stream uses one. A seventh request, even an ordinary fetch, waits. So TripPilot closes a booking\'s stream once it is confirmed or cancelled, and a seat map\'s when you leave it. Over HTTP/2, all streams share one connection.',
+    related: ['sse', 'eventsource'] },
+  { id: 'react', name: 'React', cat: 'Web', step: '4a',
+    short: 'A library that builds the page from components: functions that turn state into HTML.',
+    plain: 'When state changes (a seat becomes held), React calls the components again and updates only what changed on the page. Effects start and stop things outside React, such as a stream, and their cleanup closes it.',
+    where: `${gh('frontend/src/components/')}.`,
+    related: ['vite', 'sse'] },
+  { id: 'vite', name: 'Vite and the production build', cat: 'Web', step: '4a',
+    short: 'Vite serves the app during development with instant reloads, and builds it into plain files for production.',
+    plain: 'While developing, it forwards API paths to the backend, so the browser still sees one origin. <code>npm run build</code> type-checks the code, then writes HTML, JavaScript and CSS, with a hash of each file\'s content in its name, so they can be cached for a long time.',
+    where: `${gh('frontend/vite.config.ts')} (the forwarding) and ${gh('frontend/package.json')}.`,
+    related: ['react', 'same-origin'] },
+  { id: 'same-origin', name: 'Same origin (no CORS)', cat: 'Web', step: '4a',
+    short: 'Pages and API come from the same scheme, host and port, so the browser needs no cross-origin permission.',
+    plain: 'A page may freely call APIs on its own origin. Another origin needs CORS headers, and the browser asks first before some requests. TripPilot\'s backend serves the web app and the API together, and in development Vite forwards API paths, so every URL can be relative (<code>/live/flights/...</code>).',
+    where: `The mount in ${gh('apps/monolith/src/trippilot_monolith/main.py')} (ADR-0011).`,
+    related: ['vite', 'http-api'] },
+);
+</script>
+
 <!-- New data scripts go above this line. -->
 
 <script>
@@ -3183,7 +3626,7 @@ TERMS.push(
   'use strict';
   const NAV = [
     ['Start', ['home']],
-    ['Learn step by step', ['step-0', 'step-1', 'step-2a', 'step-2b', 'step-3a', 'step-3b', 'step-3c', 'roadmap']],
+    ['Learn step by step', ['step-0', 'step-1', 'step-2a', 'step-2b', 'step-3a', 'step-3b', 'step-3c', 'step-4a', 'roadmap']],
     ['Explore', ['flows', 'modes', 'tech', 'decisions']],
   ];
   const MERMAID_URLS = [
@@ -3510,6 +3953,27 @@ TERMS.push(
         $('.gate-out', el).innerHTML = `Chance that all 20 pass in one run: ${p.toFixed(3)}<sup>20</sup> = <b>${(all * 100).toFixed(1)}%</b>. A gate that fails on any scenario goes red in <b>${((1 - all) * 100).toFixed(1)}%</b> of runs, with nothing changed: about one green run in every ${alarms}.`;
       };
       input.addEventListener('input', draw);
+      draw();
+    },
+    livecost(el) {
+      const slider = (id, label, min, max, step, value) => `<div class="slider"><label for="${id}">${label}</label><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><span class="big ${id}">${value}</span></div>`;
+      el.innerHTML = slider('lc-pages', 'Pages watching one flight', 10, 5000, 10, 500)
+        + slider('lc-every', 'Polling every (seconds)', 1, 10, 1, 1)
+        + slider('lc-changes', 'Seat changes per minute', 0, 120, 1, 6)
+        + '<p class="lc-out"></p>';
+      const [pages, every, changes] = $$('input', el);
+      const fmt = (x) => Math.round(x).toLocaleString('en-IN');
+      const draw = () => {
+        const n = Number(pages.value), s = Number(every.value), c = Number(changes.value);
+        $('.lc-pages', el).textContent = fmt(n);
+        $('.lc-every', el).textContent = s;
+        $('.lc-changes', el).textContent = c;
+        const polls = (n * 60) / s;
+        const empty = Math.exp((-c * s) / 60); // chance that no change happened since the last poll
+        $('.lc-out', el).innerHTML = `<b>Polling:</b> ${fmt(polls)} requests a minute, and ${(empty * 100).toFixed(0)}% of them answer "nothing new". A change is seen ${s / 2} s late on average.<br>`
+          + `<b>SSE:</b> ${fmt(n * c)} messages a minute (each change, to each page), sent the moment it happens, over ${fmt(n)} open connections, plus a keep-alive comment after 15 s of silence.`;
+      };
+      [pages, every, changes].forEach((input) => input.addEventListener('input', draw));
       draw();
     },
     flows(el) {

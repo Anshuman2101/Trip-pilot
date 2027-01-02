@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     local_data_dir: Path = Path("data")
     # Downloaded machine-learning models (the embedding model), shared by every mode.
     models_dir: Path = Path("models")
+    # The built web app (npm run build in frontend/). Local mode serves it at /, if it exists.
+    frontend_dist: Path = Path("../frontend/dist")
     # Full mode: the service's own database, e.g. postgresql+asyncpg://user:password@host/booking
     database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"

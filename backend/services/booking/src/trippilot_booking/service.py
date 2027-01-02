@@ -30,9 +30,12 @@ from trippilot_booking.models import (
     OutboxMessage,
 )
 from trippilot_booking.seed import SEAT_NUMBERS
-from trippilot_common.contracts import AuthorizePayment
+from trippilot_common.contracts import AuthorizePayment, Contract, SeatsChanged
 
 logger = logging.getLogger(__name__)
+
+# Sends a live-update event without waiting for it (set by the module once the bus is known).
+Announce = Callable[[Contract], None]
 
 
 def fingerprint(request: dict[str, Any]) -> str:
@@ -46,11 +49,13 @@ class BookingService:
         readers: async_sessionmaker[AsyncSession],
         holds: RedisSeatHolds,
         on_outbox_write: Callable[[], None],
+        announce: Announce = lambda _: None,
     ) -> None:
         self._sessions = sessions
         self._readers = readers  # for transactions that only read
         self._holds = holds
         self._on_outbox_write = on_outbox_write
+        self._announce = announce
 
     async def add_missing_flights(self, flights: list[Flight]) -> None:
         first, last = min(f.departs_at for f in flights), max(f.departs_at for f in flights)
@@ -98,7 +103,8 @@ class BookingService:
             )
         return flight, len(SEAT_NUMBERS) - (sold or 0)
 
-    async def seat_map(self, flight_id: str) -> tuple[Flight, dict[str, str]]:
+    async def seat_map(self, flight_id: str) -> tuple[Flight, dict[str, str], dict[str, datetime]]:
+        """Each seat's status, and when each held seat's hold ends."""
         async with self._readers() as session:
             flight = await self._flight(session, flight_id)
             sold = set(
@@ -107,10 +113,11 @@ class BookingService:
                 )
             )
         held = await self._holds.held_seats(flight_id, SEAT_NUMBERS)
-        return flight, {
+        statuses = {
             seat: "booked" if seat in sold else "held" if seat in held else "free"
             for seat in SEAT_NUMBERS
         }
+        return flight, statuses, {s: end for s, end in held.items() if s not in sold}
 
     async def hold_seats(
         self, flight_id: str, seats: list[str], idempotency_key: str
@@ -129,12 +136,22 @@ class BookingService:
         # Postgres is the truth for sold seats; Redis only arbitrates the race for unsold ones.
         if sold:
             raise SeatsUnavailable(sold)
-        return await self._holds.hold(
+        hold, replayed = await self._holds.hold(
             flight_id,
             seats,
             idempotency_key=idempotency_key,
             fingerprint=fingerprint({"flight_id": flight_id, "seats": sorted(seats)}),
         )
+        if not replayed:
+            self._announce(
+                SeatsChanged(
+                    flight_id=flight_id,
+                    seats=list(hold.seats),
+                    status="held",
+                    expires_at=hold.expires_at,
+                )
+            )
+        return hold, replayed
 
     async def get_hold(self, hold_id: str) -> Hold:
         if (hold := await self._holds.get(hold_id)) is None:
@@ -142,7 +159,11 @@ class BookingService:
         return hold
 
     async def release_hold(self, hold_id: str) -> None:
-        await self._holds.release(await self.get_hold(hold_id))
+        hold = await self.get_hold(hold_id)
+        await self._holds.release(hold)
+        self._announce(
+            SeatsChanged(flight_id=hold.flight_id, seats=list(hold.seats), status="free")
+        )
 
     async def create_booking(
         self, hold_id: str, passenger_name: str, payment_token: str, idempotency_key: str
@@ -196,6 +217,11 @@ class BookingService:
                                 booking_id=booking.booking_id,
                                 amount_inr=booking.total_inr,
                                 payment_token=payment_token,
+                            )
+                        ),
+                        OutboxMessage.of(
+                            SeatsChanged(
+                                flight_id=hold.flight_id, seats=list(hold.seats), status="booked"
                             )
                         ),
                     ]

@@ -1,5 +1,7 @@
 """Wires the booking service into an app: routes, saga handlers, outbox relay, tables, seed data."""
 
+import asyncio
+import logging
 from datetime import date, timedelta
 
 from fastapi import FastAPI, Request
@@ -15,9 +17,11 @@ from trippilot_booking.outbox import OutboxRelay
 from trippilot_booking.saga import BookingSaga
 from trippilot_booking.seed import generate_schedule
 from trippilot_booking.service import BookingService
-from trippilot_common.contracts import PAYMENT_EVENTS, TICKETING_EVENTS
+from trippilot_common.contracts import PAYMENT_EVENTS, TICKETING_EVENTS, Contract, to_event
 from trippilot_common.db import read_only
 from trippilot_common.events import EventBus
+
+logger = logging.getLogger(__name__)
 
 
 async def _error_response(_: Request, exc: BookingError) -> JSONResponse:
@@ -44,8 +48,13 @@ class BookingModule:
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         readers = async_sessionmaker(read_only(engine), expire_on_commit=False)
         self.relay = OutboxRelay(sessions, interval=relay_interval)
+        self._announcing: set[asyncio.Task[None]] = set()
         self.service = BookingService(
-            sessions, readers, RedisSeatHolds(redis, hold_ttl), on_outbox_write=self.relay.notify
+            sessions,
+            readers,
+            RedisSeatHolds(redis, hold_ttl),
+            on_outbox_write=self.relay.notify,
+            announce=self._announce,
         )
         self.saga = BookingSaga(sessions, on_outbox_write=self.relay.notify)
 
@@ -68,3 +77,20 @@ class BookingModule:
 
     async def stop(self) -> None:
         await self.relay.stop()
+        await asyncio.gather(*self._announcing, return_exceptions=True)
+
+    def _announce(self, message: Contract) -> None:
+        """Best effort, and never in the way: a hold neither waits for the bus nor fails with it.
+        A lost live update is corrected by the hold's expiry time and the next seat-map load."""
+        if self._bus is None:
+            return
+        task = asyncio.create_task(_publish(self._bus, message))
+        self._announcing.add(task)
+        task.add_done_callback(self._announcing.discard)
+
+
+async def _publish(bus: EventBus, message: Contract) -> None:
+    try:
+        await asyncio.wait_for(bus.publish(message.topic, to_event(message)), timeout=5)
+    except Exception:
+        logger.warning("live update not sent: %s", message, exc_info=True)

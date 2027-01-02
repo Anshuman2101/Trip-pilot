@@ -2,8 +2,14 @@
 
 import asyncio
 from collections.abc import Sequence
+from uuid import uuid4
 
-from trippilot_common.adapters.delivery import RETRY_DELAYS, dead_letter_topic, deliver
+from trippilot_common.adapters.delivery import (
+    RETRY_DELAYS,
+    at_most_once,
+    dead_letter_topic,
+    deliver,
+)
 from trippilot_common.events import Event, Handler
 
 
@@ -31,6 +37,10 @@ class InMemoryEventBus:
         self._handlers[(topic, group)] = handler
         if self._running:
             self._spawn_worker(topic, group)
+
+    def listen(self, topic: str, handler: Handler) -> None:
+        # A group of its own: it gets every event, like a Kafka consumer without a group.
+        self.subscribe(topic, f"listener-{uuid4().hex}", at_most_once(handler))
 
     async def publish(self, topic: str, event: Event) -> None:
         for queue in self._queues.get(topic, {}).values():

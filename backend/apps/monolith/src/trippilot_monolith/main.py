@@ -1,10 +1,12 @@
 """Local mode: every service in this one process, on an in-memory event bus, SQLite and fakeredis.
+Also serves the web app, once built (cd frontend && npm run build), at http://127.0.0.1:8000/.
 
 Run with: uvicorn trippilot_monolith.main:create_app --factory --reload
 """
 
 from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from trippilot_agent.fare_rules.embeddings import MiniLMEmbedder
 from trippilot_agent.fare_rules.stores import InMemoryRuleStore
@@ -15,6 +17,7 @@ from trippilot_common.adapters.memory_bus import InMemoryEventBus
 from trippilot_common.app import build_app
 from trippilot_common.config import AppMode, Settings
 from trippilot_common.db import create_engine
+from trippilot_live.module import LiveModule
 from trippilot_payment.module import PaymentModule
 from trippilot_ticketing.module import TicketingModule
 
@@ -44,11 +47,16 @@ def create_app(settings: Settings | None = None, *, model: ChatModel | None = No
             MiniLMEmbedder(settings.models_dir),
             model=model or model_from_settings(settings),
         ),
+        LiveModule(),
     ]
-    return build_app(
+    app = build_app(
         "TripPilot (local mode)",
         settings.app_mode,
         InMemoryEventBus(),
         modules,
         on_shutdown=[redis.aclose, *(engine.dispose for engine in engines.values())],
     )
+    if (settings.frontend_dist / "index.html").is_file():
+        # Mounted last, so every API route above takes precedence over the web app's files.
+        app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="web")
+    return app

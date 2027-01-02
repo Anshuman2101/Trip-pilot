@@ -1,9 +1,11 @@
 """Messages the services exchange, and the topics they travel on.
 
-Every message is keyed by booking_id, so all messages of one booking stay in order.
+Saga messages are keyed by booking_id, so all messages of one booking stay in order. Seat
+changes are keyed by flight_id, so all changes of one flight's seat map stay in order.
 """
 
-from typing import ClassVar
+from datetime import datetime
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel
 
@@ -14,11 +16,23 @@ PAYMENT_EVENTS = "payment.events"
 TICKETING_COMMANDS = "ticketing.commands"
 TICKETING_EVENTS = "ticketing.events"
 BOOKING_EVENTS = "booking.events"
+INVENTORY_EVENTS = "inventory.events"
 
 
-class Message(BaseModel):
+class Contract(BaseModel):
     topic: ClassVar[str]
+
+    @property
+    def key(self) -> str:
+        raise NotImplementedError
+
+
+class Message(Contract):
     booking_id: str
+
+    @property
+    def key(self) -> str:
+        return self.booking_id
 
 
 # Commands from the booking saga to payment.
@@ -84,18 +98,32 @@ class BookingCancelled(Message):
     reason: str
 
 
-_TYPES = {cls.__name__: cls for cls in Message.__subclasses__()}
+# For live seat maps: the new status of some seats. Applying these in order gives the current map.
+class SeatsChanged(Contract):
+    topic = INVENTORY_EVENTS
+    flight_id: str
+    seats: list[str]
+    status: Literal["held", "booked", "free"]
+    # Holds end silently in Redis: a held seat is free again at this time unless told otherwise.
+    expires_at: datetime | None = None
+
+    @property
+    def key(self) -> str:
+        return self.flight_id
 
 
-def to_event(message: Message) -> Event:
+_TYPES = {cls.__name__: cls for cls in [*Message.__subclasses__(), SeatsChanged]}
+
+
+def to_event(message: Contract) -> Event:
     return Event(
         type=type(message).__name__,
-        key=message.booking_id,
+        key=message.key,
         payload=message.model_dump(mode="json"),
     )
 
 
-def parse(event: Event) -> Message | None:
+def parse(event: Event) -> Contract | None:
     """The message inside ``event``, or None for a type this version doesn't know."""
     message_type = _TYPES.get(event.type)
     return message_type.model_validate(event.payload) if message_type else None

@@ -6,7 +6,7 @@ a fare-rule section this chat never retrieved is blocked.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -91,19 +91,31 @@ class Agent:
         self._tools = tools
         self._today = today
 
-    async def chat(self, session: Session, message: str) -> Reply:
+    async def chat(
+        self,
+        session: Session,
+        message: str,
+        *,
+        on_step: Callable[[Step], Awaitable[None]] | None = None,
+    ) -> Reply:
+        """``on_step`` is called after each tool call, to show progress while the model works."""
         async with session.lock:
             session.messages = _trim(session.messages)
             session.messages.append({"role": "user", "content": redact_card_numbers(message)})
             async with Client(self._tools) as mcp:
                 try:
-                    return await self._loop(session, mcp)
+                    return await self._loop(session, mcp, on_step)
                 except LlmError as error:
                     failure = error
             # Raised out here: inside, the MCP client's task group would wrap it in a group.
             raise failure
 
-    async def _loop(self, session: Session, mcp: Client) -> Reply:
+    async def _loop(
+        self,
+        session: Session,
+        mcp: Client,
+        on_step: Callable[[Step], Awaitable[None]] | None,
+    ) -> Reply:
         steps: list[Step] = []
         usage = Usage()
         tools = [_function(tool) for tool in (await mcp.list_tools()).tools]
@@ -129,6 +141,8 @@ class Agent:
                 session.messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": content}
                 )
+                if on_step is not None:
+                    await on_step(steps[-1])
 
     def _system(self, session: Session) -> Message:
         budget = ""

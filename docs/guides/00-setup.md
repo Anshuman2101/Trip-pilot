@@ -9,7 +9,7 @@ Use this on any machine that can run Docker (e.g. a personal laptop). Later guid
 | Git | any recent | `git --version` | everything |
 | Python | 3.12 | `python --version` | everything |
 | Docker Desktop (or Docker Engine) | any recent | `docker run hello-world` | full mode (guides 01, 02, 04) |
-| Node.js | 20 LTS | `node --version` | React UI (guide 01) |
+| Node.js | 22.12 or newer (LTS) | `node --version` | the web app (`frontend/`) |
 | Ollama | any recent | `ollama --version` | local LLM (guide 03) |
 | k6 | any recent | `k6 version` | load test (guide 04) |
 
@@ -74,6 +74,17 @@ Open http://127.0.0.1:8000/health. **Expected:**
 ```
 
 The agent joins `services` in Step 3.
+
+## 6. Build the web app
+
+```bash
+cd ../frontend
+npm ci               # exactly the versions in package-lock.json
+npm test             # expected: every test passing
+npm run build        # writes frontend/dist
+```
+
+Restart the backend (step 5) and open http://127.0.0.1:8000/: it serves the web app and the API together.
 
 ## Troubleshooting
 

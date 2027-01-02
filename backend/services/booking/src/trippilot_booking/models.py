@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import JSON, ForeignKey, Index, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from trippilot_common.contracts import Message, to_event
+from trippilot_common.contracts import Contract, to_event
 from trippilot_common.db import UTCDateTime
 from trippilot_common.events import Event
 
@@ -91,7 +91,7 @@ class OutboxMessage(Base):
     published_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
 
     @classmethod
-    def of(cls, message: Message) -> "OutboxMessage":
+    def of(cls, message: Contract) -> "OutboxMessage":
         event = to_event(message)
         return cls(
             event_id=event.event_id,
